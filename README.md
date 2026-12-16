@@ -1,1 +1,57 @@
-# tombo-royale
+# Tombo Royale
+
+Party game multiplayer de obstáculos para navegador, **original**, inspirado no gênero "party royale": até **20 jogadores** por partida, rodadas eliminatórias e só um leva a coroa.
+
+## Como rodar
+
+```bash
+npm install
+npm start
+```
+
+Abra `http://localhost:3000`. Para jogar com amigos na mesma rede, use o IP da máquina (`http://192.168.x.x:3000`). Para jogar pela internet, publique em qualquer host Node com WebSocket (Render, Railway, Fly.io, VPS); a porta vem de `PORT`.
+
+## Como funciona uma partida
+
+1. **Jogar** entra na fila pública (sala com até 20). **Criar sala privada** gera um código de 4 letras para chamar amigos.
+2. A partida começa sozinha após 20 s, ou quando o anfitrião clica em **Começar agora**. Vagas sobrando são completadas com bots (opcional).
+3. Rodadas com cota de classificação até sobrar pouca gente, e então a **Final**:
+
+| Tipo | Regra |
+|---|---|
+| Corrida | os primeiros ~65% a cruzar a chegada passam; checkpoints ao cair |
+| Sobrevivência | cair na gosma elimina; a rodada acaba quando sobra a cota |
+| Caça | segure uma bandeira quando o tempo acabar; agarre quem tem uma para roubá-la |
+| Time | pinte o piso com a cor do seu time; o time com menos área é eliminado |
+| Final | primeiro a pegar a coroa, ou último de pé |
+
+## Mapas (12, cada um gerado por seed: fases, velocidades, posições, faixas e tema de cores mudam a cada partida)
+
+- **Corrida:** Ladeira dos Rolos, Pêndulos do Penhasco, Esteira Maluca, Selva de Catracas
+- **Sobrevivência:** Varredor Duplo, Chão Traiçoeiro, Chuva de Bolas
+- **Caça:** Pega-Bandeira · **Time:** Pinta-Chão
+- **Final:** Torre da Coroa, Varredor Final, Azulejo Final
+
+## Controles
+
+WASD/setas mover · Espaço pular · E ou botão direito mergulhar · Shift/Q agarrar (segurar) · mouse câmera (clique para travar) · roda zoom · 1–4 emotes · M música. No celular aparecem joystick e botões.
+
+## Arquitetura
+
+- `shared/` roda igual no cliente e no servidor: física (`physics.js`), mapas (`maps.js`), IA dos bots (`bots.js`).
+- `server/index.js`: HTTP estático + WebSocket. O servidor manda nas regras (classificação, eliminação, azulejos, bandeiras, pintura, agarrão) e simula os bots; envia snapshots a 20 Hz.
+- `public/`: Three.js. Cada cliente simula o próprio personagem (resposta imediata) e interpola os outros.
+- Sincronização: os obstáculos são funções determinísticas do tempo do servidor, então todos os clientes veem a mesma coisa sem trafegar dados de obstáculos.
+
+Limitação conhecida: o movimento é decidido pelo cliente (o servidor só faz checagens básicas, como distância da chegada), então não há proteção forte contra trapaça.
+
+## Testes
+
+```bash
+npm run sim                         # 20 bots jogam cada mapa (headless)
+node tests/load.js                  # 21 clientes WebSocket: valida o limite de 20 por sala
+node tests/e2e.cjs                  # 2 navegadores numa sala privada (Playwright)
+node tests/match.cjs                # partida inteira com cliente em piloto automático (/?auto)
+```
+
+Variáveis de depuração do servidor: `LOBBY_WAIT` (ms), `FORCE_MAP=<id>`, `FORCE_MODE=race|survival|hunt|team`.
