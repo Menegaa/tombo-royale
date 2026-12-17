@@ -169,6 +169,7 @@ const _l = [0, 0, 0], _c = [0, 0, 0], _w = [0, 0, 0];
 export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
   const v = pl.v, p = pl.p;
   pl.hitCd = Math.max(0, pl.hitCd - dt);
+  if (pl.shoveT > 0) pl.shoveT -= dt;
   pl.stT += dt;
   let control = 1;
   if (pl.state === 'ragdoll') { control = 0; if ((pl.stT > 1.1 && pl.grounded) || pl.stT > 3) { pl.state = 'normal'; pl.stT = 0; } }
@@ -295,8 +296,20 @@ export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
 }
 
 // Código de animação: 0 chão, 1 ar, 2 mergulho, 3 tombo, 4 agarrando
+// Empurrão recebido: tranco na direção (dx,dz) e tombo curto.
+export function applyShove(pl, dx, dz) {
+  const l = Math.hypot(dx, dz) || 1;
+  pl.v[0] += dx / l * 9; pl.v[2] += dz / l * 9; pl.v[1] = Math.max(pl.v[1], 4.5);
+  pl.state = 'ragdoll'; pl.stT = 0.45; pl.grounded = false; pl.gv = [0, 0, 0];
+}
+// Quem está agarrado é arrastado na direção de quem agarra.
+export function applyDrag(pl, gp, dt) {
+  const dx = gp[0] - pl.p[0], dz = gp[2] - pl.p[2], d = Math.hypot(dx, dz);
+  if (d > 1.25 && d < 4) { const k = Math.min(1, (d - 1.25) * 6 * dt); pl.p[0] += dx / d * (d - 1.25) * k; pl.p[2] += dz / d * (d - 1.25) * k; }
+}
 export function animCode(pl) {
   if (pl.state === 'ragdoll') return 3;
+  if (pl.shoveT > 0) return 5;
   if (pl.state === 'dive' || pl.state === 'slide') return 2;
   if (pl.grabbing) return 4;
   return pl.grounded ? 0 : 1;

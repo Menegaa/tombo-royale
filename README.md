@@ -38,7 +38,7 @@ Abra `http://localhost:3000/?solo` para jogar contra 19 bots: as mesmas regras d
 
 ## Controles
 
-WASD/setas mover · Espaço pular · E ou botão direito mergulhar · Shift/Q agarrar (segurar) · mouse câmera (clique para travar) · roda zoom · 1–4 emotes · M música. No celular aparecem joystick e botões.
+WASD/setas mover · Espaço pular · E ou botão direito mergulhar · Shift/Q agarrar e arrastar (segure) · F empurrar (derruba quem está na frente) · mouse câmera (clique para travar) · roda zoom · 1–4 emotes · M música. No celular aparecem joystick e botões.
 
 ## Arquitetura
 
@@ -60,3 +60,9 @@ node tests/match.cjs                # partida inteira com cliente em piloto auto
 ```
 
 Variáveis de depuração do servidor: `LOBBY_WAIT` (ms), `FORCE_MAP=<id>`, `FORCE_MODE=race|survival|hunt|team`.
+
+## Modo Pontos (opção da sala)
+
+O anfitrião escolhe **Eliminação** ou **Pontos** e o número de rodadas (3, 5 ou 7). No modo Pontos ninguém é eliminado:
+corrida pontua pela colocação, sobrevivência pelo tempo em pé (quem cai volta em 2 s), caça pelo tempo com a bandeira,
+times pela colocação do time. A última rodada vale o dobro. Ganha quem somar mais pontos.

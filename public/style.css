@@ -75,4 +75,12 @@ input { font: inherit; border: 3px solid #d9c9ff; border-radius: 12px; padding: 
 #stick { position: absolute; left: 30px; bottom: 30px; width: 140px; height: 140px; border-radius: 50%; background: rgba(255,255,255,.18); border: 3px solid rgba(255,255,255,.4); pointer-events: auto; touch-action: none; }
 #knob { position: absolute; left: 45px; top: 45px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.7); }
 #touch button { position: absolute; pointer-events: auto; width: 74px; height: 74px; border-radius: 50%; font-size: 30px; padding: 0; opacity: .85; touch-action: none; }
-#tJump { right: 30px; bottom: 40px; } #tDive { right: 120px; bottom: 20px; } #tGrab { right: 40px; bottom: 130px; }
+#tJump { right: 30px; bottom: 40px; } #tShove { right: 130px; bottom: 110px; } #tDive { right: 120px; bottom: 20px; } #tGrab { right: 40px; bottom: 130px; }
+
+select { font: inherit; border: 3px solid #d9c9ff; border-radius: 12px; padding: 6px 8px; background: #fff; color: #3a1f6b; font-weight: 700; }
+.opts label { font-weight: 800; display: flex; gap: 6px; align-items: center; }
+#ranking { display: flex; flex-direction: column; gap: 4px; min-width: 320px; max-height: 52vh; overflow: auto; text-align: left; }
+#ranking div { display: grid; grid-template-columns: 2.2em 1fr auto auto; gap: 10px; align-items: center; background: rgba(255,255,255,.1); padding: 4px 12px; border-radius: 10px; font-weight: 800; }
+#ranking div.me { outline: 3px solid #ffe14d; }
+#ranking div b { color: #ffe14d; text-align: right; } #ranking div i { color: #7ee081; font-style: normal; text-align: right; }
+#ranking div:nth-child(1) span:first-child { color: #ffd23f; }

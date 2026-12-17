@@ -31,7 +31,7 @@
     <div id="menuErr" class="err"></div>
   </div>
   <div class="help">
-    <b>WASD/Setas</b> mover · <b>Espaço</b> pular · <b>E / Clique direito</b> mergulhar · <b>Shift / Q</b> agarrar (segure) · <b>Mouse</b> câmera · <b>1-4</b> emotes · <b>M</b> música
+    <b>WASD/Setas</b> mover · <b>Espaço</b> pular · <b>E / Clique direito</b> mergulhar · <b>Shift / Q</b> agarrar e arrastar (segure) · <b>F</b> empurrar · <b>Mouse</b> câmera · <b>1-4</b> emotes · <b>M</b> música
   </div>
 </div>
 
@@ -43,6 +43,10 @@
     <div id="lobbyTimer" class="timer"></div>
     <ul id="lobbyList"></ul>
     <label class="chk"><input type="checkbox" id="fillBots" checked> Completar com bots até 20</label>
+    <div class="row2 opts">
+      <label>Modo <select id="scoring"><option value="elim">Eliminação</option><option value="points">Pontos (ninguém sai)</option></select></label>
+      <label id="roundsWrap">Rodadas <select id="rounds"><option>3</option><option selected>5</option><option>7</option></select></label>
+    </div>
     <div class="row2">
       <button id="btnStart" class="big">Começar agora</button>
       <button id="btnLeave">Sair</button>
@@ -62,14 +66,14 @@
 </div>
 <div id="center" class="hidden"></div>
 <div id="intro" class="hidden"><div class="card"><div id="introMode"></div><h1 id="introName"></h1><p id="introDesc"></p><div id="introGoal"></div></div></div>
-<div id="results" class="hidden"><div class="card"><h1 id="resTitle"></h1><div id="resList"></div></div></div>
-<div id="winner" class="hidden"><div class="card"><div class="crownIcon">👑</div><h1 id="winName"></h1><p id="winSub"></p></div></div>
+<div id="results" class="hidden"><div class="card"><h1 id="resTitle"></h1><div id="resList"></div><div id="ranking"></div></div></div>
+<div id="winner" class="hidden"><div class="card"><div class="crownIcon">👑</div><h1 id="winName"></h1><p id="winSub"></p><div id="podium"></div></div></div>
 <button id="btnQuit" class="hidden">Sair da partida</button>
 
 <!-- Toque -->
 <div id="touch" class="hidden">
   <div id="stick"><div id="knob"></div></div>
-  <button id="tJump">⤒</button><button id="tDive">➶</button><button id="tGrab">✊</button>
+  <button id="tJump">⤒</button><button id="tDive">➶</button><button id="tGrab">✊</button><button id="tShove">✋</button>
 </div>
 
 <script type="module" src="js/main.js"></script>

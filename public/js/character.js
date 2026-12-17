@@ -123,6 +123,7 @@ export function animate(ch, anim, speed, dt, vy = 0) {
   if (anim === 2) { pitch = 1.35; sy = 1; }
   else if (anim === 1) { sy = vy > 0 ? 1.12 : 0.97; pitch = 0.1; }
   else if (anim === 4) { pitch = 0.25; }
+  else if (anim === 5) { pitch = 0.45; }
   else if (speed > 0.5) { bob = Math.abs(Math.sin(u.phase)) * 0.12; pitch = Math.min(0.25, speed * 0.03); roll = Math.sin(u.phase) * 0.08; sy = 1 + Math.sin(u.phase * 2) * 0.04; }
   else { sy = 1 + Math.sin(u.phase * 0.6) * 0.025; }
   tilt.rotation.x += (pitch - tilt.rotation.x) * Math.min(1, dt * 14);
@@ -135,10 +136,10 @@ export function animate(ch, anim, speed, dt, vy = 0) {
   feet[1].position.z = 0.04 - (walk ? Math.sin(u.phase) * 0.2 : 0);
   feet[0].position.y = -0.56 + (walk ? Math.max(0, Math.sin(u.phase)) * 0.1 : 0);
   feet[1].position.y = -0.56 + (walk ? Math.max(0, -Math.sin(u.phase)) * 0.1 : 0);
-  const grab = anim === 4;
+  const grab = anim === 4 || anim === 5;
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1;
-    hands[i].position.set(s * (grab ? 0.3 : 0.58), grab ? 0.05 : -0.1 + (anim === 1 ? 0.35 : walk ? Math.sin(u.phase + i * Math.PI) * 0.06 : 0), grab ? 0.55 : 0.05 + (walk ? -Math.sin(u.phase + i * Math.PI) * 0.15 : 0));
+    hands[i].position.set(s * (grab ? 0.28 : 0.58), grab ? 0.05 : -0.1 + (anim === 1 ? 0.35 : walk ? Math.sin(u.phase + i * Math.PI) * 0.06 : 0), grab ? (anim === 5 ? 1.0 : 0.85) : 0.05 + (walk ? -Math.sin(u.phase + i * Math.PI) * 0.15 : 0));
   }
   ant.rotation.x = -pitch * 0.8 + Math.sin(u.phase * 1.3) * 0.15;
   ant.rotation.z = Math.sin(u.phase * 0.9) * 0.12;

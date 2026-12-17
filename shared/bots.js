@@ -131,6 +131,14 @@ export class BotBrain {
       if (moved < 0.6 && dir && !wait) { inp.jump = true; this.off = r() * 2 - 1; this.target = null; }
       this.stuckT = 0; this.last = p.slice();
     }
+    if (ctx.others && map.mode !== 'hunt' && r() < 0.012 * this.skill) {
+      const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw);
+      for (const o of ctx.others) {
+        if (o.id === ctx.id) continue;
+        const dx = o.p[0] - p[0], dz = o.p[2] - p[2], d = Math.hypot(dx, dz);
+        if (d < 1.5 && Math.abs(o.p[1] - p[1]) < 1 && (dx * fx + dz * fz) / (d || 1) > 0.5) { inp.shove = o.id; break; }
+      }
+    }
     if (dir) { const k = map.arena && map.arena.tiles ? 0.55 : 1; inp.mx = dir[0] * this.speedMul * k; inp.mz = dir[1] * this.speedMul * k; }
     return inp;
   }

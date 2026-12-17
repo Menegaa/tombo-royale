@@ -4,7 +4,7 @@ import { createRenderer, MapView } from './render.js';
 import { makeCharacter, animate, HATS, EYES } from './character.js';
 import { initAudio, sfx, startMusic, toggleMusic } from './audio.js';
 import { buildMap } from '../shared/maps.js';
-import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, mod } from '../shared/physics.js';
+import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, mod, applyShove, applyDrag } from '../shared/physics.js';
 import { BotBrain } from '../shared/bots.js';
 
 const $ = (id) => document.getElementById(id);
@@ -116,7 +116,8 @@ $('btnCreate').onclick = () => { initAudio(); $('menuErr').textContent = ''; con
 $('btnJoin').onclick = () => { initAudio(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('menuErr').textContent = 'Digite um código de 4 letras.'; return; } connect(joinMsg({ code: c })); };
 $('btnStart').onclick = () => { send({ t: 'start' }); sfx.click(); };
 $('btnLeave').onclick = () => { send({ t: 'leave' }); showScreen('menu'); };
-$('fillBots').onchange = () => send({ t: 'cfg', fillBots: $('fillBots').checked });
+const sendCfg = () => send({ t: 'cfg', fillBots: $('fillBots').checked, scoring: $('scoring').value, rounds: +$('rounds').value });
+$('fillBots').onchange = sendCfg; $('scoring').onchange = sendCfg; $('rounds').onchange = sendCfg;
 $('btnQuit').onclick = () => { send({ t: 'leave' }); endGame(); showScreen('menu'); };
 
 function showScreen(s) {
@@ -147,8 +148,10 @@ function handle(m) {
     case 'q': if (G) onQualify(m); break;
     case 'elim': if (G) onElim(m); break;
     case 'tile': if (G) G.world.tileFall.set(m.id, m.at); break;
+    case 'endAt': if (G) { G.m.endAt = m.endAt; feed('Metade chegou: 25 s para terminar!', 'f'); } break;
     case 'paint': if (G) { G.paint.set(m.id, m.team); G.view.setPaint(m.id, TEAM_COLORS[m.team]); } break;
     case 'grab': if (G) onGrab(m); break;
+    case 'shove': if (G) onShove(m); break;
     case 'flags': if (G) onFlags(m); break;
     case 'emote': if (G) { const a = G.av.get(m.id); if (a) { a.obj.userData.emote = m.e; a.obj.userData.emoteT = 2.5; } } break;
     case 'rend': if (G) onRoundEnd(m); break;
@@ -166,6 +169,9 @@ function renderLobby() {
   const host = m.host === myId;
   $('btnStart').classList.toggle('hidden', !host);
   $('fillBots').checked = m.fillBots; $('fillBots').disabled = !host;
+  $('scoring').value = m.scoring; $('scoring').disabled = !host;
+  $('rounds').value = String(m.rounds); $('rounds').disabled = !host;
+  $('roundsWrap').classList.toggle('hidden', m.scoring !== 'points');
   const end = m.countdown != null ? Date.now() + m.countdown : null;
   clearInterval(lobbyTimerInt);
   const upd = () => { $('lobbyTimer').textContent = end ? `Partida começa em ${Math.max(0, Math.ceil((end - Date.now()) / 1000))}s` : (host ? 'Clique em "Começar agora" quando todos entrarem' : 'Aguardando o anfitrião começar…'); };
@@ -209,18 +215,20 @@ function startRound(m) {
     flags: new Set(m.flags || []), qualified: new Set(m.qualified || []), eliminated: new Set(m.eliminated || []),
     acc: 0, lastSend: 0, lastCount: null, goShown: false, specIdx: 0, specId: null, lastT: -99,
     camYaw: race ? Math.PI : Math.atan2(sp[0], sp[2]), camPitch: 0.42, camDist: 9, camTarget: new THREE.Vector3(sp[0], sp[1] + 1, sp[2]),
-    grabReq: null, teams: m.teams || null, paint: new Map(m.paint || []),
+    grabReq: null, points: m.scoring === 'points', totals: new Map(m.totals || []), downUntil: 0, myAlive: 0,
+    teams: m.teams || null, paint: new Map(m.paint || []),
   };
   for (const [tid, tm] of G.paint) view.setPaint(tid, TEAM_COLORS[tm]);
   if (G.teams) for (const [id, a] of av) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.09, 8, 24), new THREE.MeshBasicMaterial({ color: TEAM_COLORS[G.teams[id]] }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; a.obj.add(ring);
   }
-  $('modeBadge').textContent = MODE_LABEL[map.mode] + (map.mode === 'final' ? '' : ` · RODADA ${m.idx + 1}`);
+  const roundTag = G.points ? (map.mode === 'final' ? ' · ÚLTIMA · PONTOS x2' : ` · RODADA ${m.idx + 1}/${m.rounds}`) : (map.mode === 'final' ? '' : ` · RODADA ${m.idx + 1}`);
+  $('modeBadge').textContent = MODE_LABEL[map.mode] + roundTag;
   $('modeBadge').style.background = MODE_COLOR[map.mode];
   $('mapName').textContent = map.name;
   // Introdução
-  $('introMode').textContent = MODE_LABEL[map.mode] + (map.mode === 'final' ? '' : ` · RODADA ${m.idx + 1}`);
+  $('introMode').textContent = MODE_LABEL[map.mode] + roundTag;
   $('introMode').style.background = MODE_COLOR[map.mode];
   $('introName').textContent = map.name;
   $('introDesc').textContent = map.desc;
@@ -234,6 +242,13 @@ function startRound(m) {
 }
 function goalText(g) {
   const q = g.m.quota, n = g.m.ids.length;
+  if (g.points) {
+    const x2 = g.m.mult > 1 ? ' Pontos em dobro!' : '';
+    if (g.mode === 'race' || g.map.finalType === 'race') return 'Quanto antes chegar, mais pontos (até 20).' + x2;
+    if (g.mode === 'survival' || g.map.finalType === 'survival') return 'Pontos pelo tempo em pé (até 20). Caiu? Volta em 2 s.' + x2;
+    if (g.mode === 'hunt') return 'Pontos pelo tempo com a bandeira, +5 se estiver com ela no fim.' + x2;
+    if (g.mode === 'team') return (g.teams && g.teams[myId] != null ? `Time ${TEAM_NAMES[g.teams[myId]]}! ` : '') + '1º time 15 pts, 2º 8, 3º 3.' + x2;
+  }
   if (g.mode === 'race') return `Os primeiros ${q} de ${n} se classificam!`;
   if (g.mode === 'survival') return `Sobreviva! Ficam ${q} de ${n}.`;
   if (g.mode === 'hunt') return `${q} bandeiras para ${n} jogadores. Esteja com uma no fim!`;
@@ -268,7 +283,8 @@ function onQualify(m) {
   if (m.id === myId) evlog.push('q:' + G.map.id);
   if (m.id === myId) {
     G.alive = false;
-    if (G.mode === 'final') { center('COROA!', 'green', 2500); }
+    if (G.points) { center(`CHEGOU! ${m.place}º`, 'green small', 2500); sfx.qualify(); }
+    else if (G.mode === 'final') { center('COROA!', 'green', 2500); }
     else { center('CLASSIFICADO!', 'green small', 2500); sfx.qualify(); }
     setSpectate(true);
   } else { feed(`${nameOf(m.id)} se classificou (${m.place}º)`, 'q'); sfx.other(); }
@@ -279,8 +295,14 @@ function onElim(m) {
   if (m.id === myId) { G.alive = false; center('ELIMINADO', 'red small', 2500); sfx.elim(); setSpectate(true); }
   else feed(`${nameOf(m.id)} ${m.quit ? 'saiu' : 'foi eliminado'}`, 'e');
 }
+function onShove(m) {
+  G.shoves = (G.shoves || 0) + 1;
+  if (m.b === myId && G.alive) { applyShove(G.pl, m.d[0], m.d[1]); sfx.hit(); center('EMPURRADO!', 'small red', 700); }
+  const a = G.av.get(m.a); if (a) a.shoveT = 0.3;
+  if (m.a === myId) sfx.dive();
+}
 function onGrab(m) {
-  if (m.b === myId) { G.pl.grabbed = m.on; if (m.on) sfx.grab(); }
+  if (m.b === myId) { G.pl.grabbed = m.on; G.grabbedBy = m.on ? m.a : null; if (m.on) { sfx.grab(); center('TE AGARRARAM!', 'small red', 800); } }
   if (m.a === myId) { G.grabConfirmed = m.on ? m.b : null; }
   const a = G.av.get(m.a); if (a) a.grabbing = m.on;
 }
@@ -290,8 +312,24 @@ function onFlags(m) {
   else if (m.from === myId) { center('ROUBARAM SUA BANDEIRA!', 'red small', 1500); sfx.hit(); }
   else feed(`${nameOf(m.to)} roubou a bandeira de ${nameOf(m.from)}`, 'f');
 }
+function rankingHtml(totals, pts) {
+  const pm = new Map(pts || []);
+  return totals.map(([id, v], i) => `<div class="${id === myId ? 'me' : ''}"><span>${i + 1}º</span><span>${esc(nameOf(id))}</span><i>${pm.has(id) ? '+' + pm.get(id) : ''}</i><b>${v}</b></div>`).join('');
+}
 function onRoundEnd(m) {
   G.ended = true;
+  if (m.scoring === 'points') {
+    if (m.score) feed('Placar dos times: ' + m.score.map((v, i) => `${TEAM_NAMES[i]} ${v}`).join(' · '), 'f');
+    G.totals = new Map(m.totals);
+    const mine = new Map(m.points).get(myId);
+    $('resTitle').textContent = m.final ? 'Resultado final' : `Placar · rodada ${m.idx + 1} de ${m.rounds}`;
+    $('resList').innerHTML = mine != null ? `<span class="q">Você fez +${mine}</span>` : '';
+    $('ranking').innerHTML = rankingHtml(m.totals, m.points);
+    $('results').classList.remove('hidden');
+    center('FIM!', 'small', 1200);
+    return;
+  }
+  $('ranking').innerHTML = '';
   if (m.final) return;
   const me = m.qualified.includes(myId);
   if (m.score) feed('Placar: ' + m.score.map((v, i) => `${TEAM_NAMES[i]} ${v}`).join(' · ') + ` — ${TEAM_NAMES[m.lose]} eliminado`, 'f');
@@ -305,6 +343,7 @@ function onMatchEnd(m) {
   $('results').classList.add('hidden');
   $('winName').textContent = m.name ? `${m.name} venceu!` : 'Ninguém venceu!';
   $('winSub').textContent = m.winner === myId ? 'Você é o grande campeão do Tombo Royale! 🎉' : 'Volte ao lobby para a próxima partida.';
+  $('podium').innerHTML = m.ranking ? '<div id="ranking">' + rankingHtml(m.ranking.slice(0, 10)) + '</div>' + (m.ranking.findIndex(r => r[0] === myId) >= 10 ? `<p>Você ficou em ${m.ranking.findIndex(r => r[0] === myId) + 1}º</p>` : '') : '';
   $('winner').classList.remove('hidden');
   if (m.winner === myId) sfx.win(); else sfx.other();
   if (G) {
@@ -315,6 +354,7 @@ function onMatchEnd(m) {
 
 // ---------------------------------------------------------------- Entrada
 const keys = new Set();
+let shoveQ = false, shoveCd = 0;
 let jumpQ = 0, diveQ = false, grabHeld = false, autopilot = /[?&]auto/.test(location.search);
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
@@ -322,6 +362,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { jumpQ = 0.15; if (G && !G.alive) nextSpectate(1); e.preventDefault(); }
   if (e.code === 'KeyE' || e.code === 'KeyC') diveQ = true;
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyQ') grabHeld = true;
+  if (e.code === 'KeyF') shoveQ = true;
   if (/^Digit[1-4]$/.test(e.code) && G && G.alive) { send({ t: 'emote', e: +e.code[5] - 1 }); }
   if (e.code === 'KeyM') toggleMusic();
   if (G && !G.alive && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) nextSpectate(e.code === 'ArrowRight' ? 1 : -1);
@@ -365,7 +406,7 @@ function touchMove(t) {
 canvas.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; touch.camId = t.identifier; touch.lx = t.clientX; touch.ly = t.clientY; if (G && !G.alive) nextSpectate(1); }, { passive: true });
 canvas.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === touch.camId && G) { G.camYaw -= (t.clientX - touch.lx) * 0.006; G.camPitch = Math.max(-0.1, Math.min(1.2, G.camPitch + (t.clientY - touch.ly) * 0.004)); touch.lx = t.clientX; touch.ly = t.clientY; } }, { passive: true });
 const tb = (id, down, up) => { const b = $(id); b.addEventListener('touchstart', (e) => { down(); e.preventDefault(); }); if (up) b.addEventListener('touchend', (e) => { up(); e.preventDefault(); }); };
-tb('tJump', () => { jumpQ = 0.15; }); tb('tDive', () => { diveQ = true; }); tb('tGrab', () => { grabHeld = true; }, () => { grabHeld = false; });
+tb('tJump', () => { jumpQ = 0.15; }); tb('tDive', () => { diveQ = true; }); tb('tGrab', () => { grabHeld = true; }, () => { grabHeld = false; }); tb('tShove', () => { shoveQ = true; });
 
 function readInput(dt) {
   let fx = 0, fz = 0;
@@ -399,17 +440,45 @@ function simStep(t, dt) {
   const g = G, pl = g.pl;
   g.world.update(t, dt);
   if (!g.alive || t < 0 || g.ended) return;
+  if (g.downUntil) {
+    if (performance.now() < g.downUntil) return;
+    g.downUntil = 0;
+    let sp = g.map.spawns[Math.floor(Math.random() * g.map.spawns.length)];
+    if (g.map.arena && g.map.arena.tiles) {
+      const fresh = g.world.crumbles.filter(o => o.on && !g.world.tileFall.has(o.id));
+      if (fresh.length) { const o = fresh[Math.floor(Math.random() * fresh.length)]; sp = [o.wp[0], o.wp[1] + 1.2, o.wp[2]]; }
+    }
+    g.pl = newPlayer(sp, g.pl.yaw); if (g.brain) g.brain.reset();
+  }
+  if (g.points) g.myAlive += dt;
   let inp = readInput(dt);
   if (autopilot) {
     if (!g.brain) { g.brain = new BotBrain(myId * 7 + 1); g.brain.skill = 1; g.brain.speedMul = 1; }
     const others = [...g.av].filter(([id, a]) => a.alive && id !== myId).map(([id, a]) => ({ id, p: [a.obj.position.x, a.obj.position.y + 0.5, a.obj.position.z] }));
     const b = g.brain.think(pl, g.world, t, dt, { flags: g.flags, id: myId, others });
-    inp = { mx: b.mx, mz: b.mz, jump: b.jump, dive: b.dive };
+    inp = { mx: b.mx, mz: b.mz, jump: b.jump, dive: b.dive }; g.lastBot = b;
     grabHeld = b.grab != null;
   }
   if (jumpQ > 0 && pl.grounded && pl.state === 'normal') jumpQ = 0;
   if (inp.dive) diveQ = false;
   pl.grabbing = grabHeld && pl.state === 'normal';
+  shoveCd -= dt;
+  if (autopilot && g.brain && g.lastBot && g.lastBot.shove != null) shoveQ = true;
+  if (shoveQ) {
+    shoveQ = false;
+    if (shoveCd <= 0 && pl.state === 'normal') {
+      shoveCd = 1.2; pl.shoveT = 0.3;
+      let best = null, bd = 2.0;
+      const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw);
+      for (const [id, a] of g.av) {
+        if (id === myId || !a.alive || !a.obj.visible) continue;
+        const dx = a.obj.position.x - pl.p[0], dz = a.obj.position.z - pl.p[2], d = Math.hypot(dx, dz);
+        if (d < bd && Math.abs(a.obj.position.y + 0.5 - pl.p[1]) < 1.2 && (dx * fx + dz * fz) / (d || 1) > 0.3) { bd = d; best = id; }
+      }
+      if (best != null) send({ t: 'shove', id: best });
+    }
+  }
+  if (pl.grabbed && g.grabbedBy != null) { const a = g.av.get(g.grabbedBy); if (a) applyDrag(pl, [a.obj.position.x, 0, a.obj.position.z], dt); }
   const others = [];
   for (const [id, a] of g.av) if (id !== myId && a.alive) others.push([a.obj.position.x, a.obj.position.y + 0.5, a.obj.position.z]);
   const wasGrounded = pl.grounded;
@@ -449,6 +518,10 @@ function respawnOrDie() {
   } else if (g.mode === 'hunt' || g.mode === 'team') {
     g.pl = newPlayer(map.spawns[Math.floor(Math.random() * map.spawns.length)], 0);
     center('Ops!', 'small', 700);
+  } else if (g.points) {
+    send({ t: 'fell' });
+    g.downUntil = performance.now() + 2000;
+    center('Ops! Volta em 2 s', 'small red', 1500); sfx.elim();
   } else if (!g.sentFell) {
     g.sentFell = true; send({ t: 'fell' });
     g.alive = false; center('ELIMINADO', 'red small', 2500); sfx.elim(); setSpectate(true);
@@ -484,7 +557,7 @@ function updateGame(dt) {
     const o = a.obj;
     if (id === myId) {
       if (!g.alive) { if (!g.winnerShow || g.specId !== myId) o.visible = false; continue; }
-      o.visible = true;
+      o.visible = !g.downUntil;
       o.position.set(g.pl.p[0], g.pl.p[1] - 0.5, g.pl.p[2]);
       o.rotation.y = g.pl.yaw;
       animate(o, animCode(g.pl), Math.hypot(g.pl.v[0] - g.pl.gv[0], g.pl.v[2] - g.pl.gv[2]), dt, g.pl.v[1]);
@@ -494,6 +567,7 @@ function updateGame(dt) {
     if (!a.alive) { if (!(g.winnerShow && g.specId === id)) continue; }
     const s = a.snaps;
     if (!s.length) { animate(o, 0, 0, dt); continue; }
+    o.visible = sn - s[s.length - 1].t < 500 || (g.winnerShow && g.specId === id);
     let i = s.length - 1;
     while (i > 0 && s[i - 1].t > rt) i--;
     const s1 = s[i], s0 = s[i - 1] || s1;
@@ -507,7 +581,8 @@ function updateGame(dt) {
     let dy = mod(s1.yaw - o.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
     o.rotation.y += dy * Math.min(1, dt * 12);
     const vy = (o.position.y - prev.y) / Math.max(dt, 1e-3);
-    animate(o, a.grabbing && s1.a === 0 ? 4 : s1.a, a.speed, dt, vy);
+    if (a.shoveT > 0) a.shoveT -= dt;
+    animate(o, a.shoveT > 0 ? 5 : a.grabbing && s1.a === 0 ? 4 : s1.a, a.speed, dt, vy);
     o.userData.flag.visible = a.flag || g.flags.has(id);
   }
   g.view.update(t, dt, g.world.tileFall);
@@ -533,7 +608,16 @@ function updateGame(dt) {
 function updateHud(g, sn, t) {
   const alive = [...g.av.values()].filter(a => a.alive).length;
   let txt = '';
-  if (g.mode === 'race') txt = `${g.qualified.size} / ${g.m.quota}<small>classificados</small>`;
+  if (g.points) {
+    const tot = [...g.totals].sort((a, b) => b[1] - a[1]), pos = tot.findIndex(r => r[0] === myId);
+    const mine = pos >= 0 ? `${tot[pos][1]} pts · ${pos + 1}º` : '';
+    let line;
+    if (g.mode === 'race' || g.map.finalType === 'race') line = `${g.qualified.size}/${g.m.ids.length} chegaram`;
+    else if (g.mode === 'survival' || g.map.finalType === 'survival') line = `${Math.floor(g.myAlive)} s em pé`;
+    else if (g.mode === 'hunt') line = `${g.flags.size} 🚩 bandeiras`;
+    else { const sc = Array(g.m.nTeams || 2).fill(0); for (const tm of g.paint.values()) sc[tm]++; line = sc.map((v, i) => `<span style="color:${TEAM_COLORS[i]}">${v}</span>`).join(' · '); }
+    txt = `${line}<small>${mine}</small>`;
+  } else if (g.mode === 'race') txt = `${g.qualified.size} / ${g.m.quota}<small>classificados</small>`;
   else if (g.mode === 'survival') txt = `${alive}<small>restantes · ficam ${g.m.quota}</small>`;
   else if (g.mode === 'hunt') txt = `${g.flags.size} 🚩<small>bandeiras</small>`;
   else if (g.mode === 'team') {

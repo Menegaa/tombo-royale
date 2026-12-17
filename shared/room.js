@@ -1,6 +1,6 @@
 // Lógica de salas e rodadas. Roda no servidor Node e, no modo solo, no próprio navegador.
 import { buildMap, POOLS } from './maps.js';
-import { World, newPlayer, stepPlayer, animCode, TILE_DELAY } from './physics.js';
+import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, applyShove, applyDrag } from './physics.js';
 import { BotBrain, botName } from './bots.js';
 
 const MAX_PLAYERS = 20;
@@ -25,6 +25,7 @@ class Room {
     this.code = code; this.isPublic = isPublic;
     this.members = new Map(); // todos (humanos + bots)
     this.state = 'waiting'; this.countdown = null; this.fillBots = true;
+    this.scoring = 'elim'; this.roundsCfg = 5; this.scores = new Map();
     this.round = null; this.roundIdx = 0; this.usedMaps = new Set();
     this.timer = setInterval(() => this.tick(), TICK);
   }
@@ -32,7 +33,7 @@ class Room {
   broadcast(msg) { const s = JSON.stringify(msg); for (const c of this.members.values()) if (c.ws && c.ws.readyState === 1) c.ws.send(s); }
   lobbyInfo() {
     const host = this.humans()[0];
-    return { t: 'lobby', code: this.code, isPublic: this.isPublic, state: this.state, players: [...this.members.values()].filter(c => !c.bot).map(info), countdown: this.countdown ? Math.max(0, this.countdown - now()) : null, fillBots: this.fillBots, host: host && host.id, max: MAX_PLAYERS };
+    return { t: 'lobby', code: this.code, isPublic: this.isPublic, state: this.state, players: [...this.members.values()].filter(c => !c.bot).map(info), countdown: this.countdown ? Math.max(0, this.countdown - now()) : null, fillBots: this.fillBots, scoring: this.scoring, rounds: this.roundsCfg, host: host && host.id, max: MAX_PLAYERS };
   }
   join(c) {
     c.room = this; this.members.set(c.id, c);
@@ -69,13 +70,22 @@ class Room {
       }
     }
     this.matchPlayers = participants.map(info);
+    this.scores = new Map(participants.map(c => [c.id, 0])); this.lastMode = null;
     this.broadcast({ t: 'match', players: this.matchPlayers });
     this.nextRound(participants.map(c => c.id));
   }
 
+  get points() { return this.scoring === 'points'; }
   pickRound(n) {
     let mode;
-    if (n <= 3 || this.roundIdx >= 3) mode = 'final';
+    if (this.points) {
+      if (this.roundIdx >= this.roundsCfg - 1) mode = 'final';
+      else {
+        const opts = (n >= 4 ? ['race', 'race', 'survival', 'hunt', 'team'] : ['race', 'race', 'survival', 'hunt']).filter(m => m !== this.lastMode);
+        mode = this.roundIdx === 0 ? 'race' : opts[Math.floor(Math.random() * opts.length)];
+      }
+      this.lastMode = mode;
+    } else if (n <= 3 || this.roundIdx >= 3) mode = 'final';
     else if (this.roundIdx === 0) mode = 'race';
     else if (this.roundIdx === 1) mode = (n >= 6 ? ['race', 'survival', 'hunt', 'team'] : ['race', 'survival', 'hunt'])[Math.floor(Math.random() * (n >= 6 ? 4 : 3))];
     else mode = n >= 6 && Math.random() < 0.25 ? 'team' : Math.random() < 0.6 ? 'survival' : 'race';
@@ -86,7 +96,8 @@ class Room {
     const id = pool[Math.floor(Math.random() * pool.length)];
     this.usedMaps.add(id);
     let quota;
-    if (mode === 'final') quota = 1;
+    if (this.points) quota = mode === 'hunt' ? Math.max(1, Math.ceil(n * 0.5)) : n;
+    else if (mode === 'final') quota = 1;
     else if (mode === 'hunt') quota = Math.max(1, Math.round(n * 0.55));
     else quota = Math.max(1, Math.min(n - 1, Math.round(n * (n > 10 ? 0.65 : 0.6))));
     return { id, quota };
@@ -106,12 +117,14 @@ class Room {
       idx: this.roundIdx, mapId: id, seed, map, world, quota, startAt, endAt: startAt + map.duration * 1000,
       mode: map.mode, finalType: map.finalType, ids, spawns, alive: new Set(ids), qualified: [], eliminated: [],
       flags: new Set(), flagImmune: new Map(), ended: false, lastT: 0, teams: null, paint: new Map(),
+      points: this.points, mult: this.points && map.mode === 'final' ? 2 : 1, down: new Map(), aliveT: new Map(), holdT: new Map(), lastTick: 0,
     };
+    if (this.points && (map.mode === 'survival' || map.finalType === 'survival')) this.round.endAt = startAt + Math.min(map.duration, 70) * 1000;
     if (map.mode === 'team') {
       const k = n >= 9 ? 3 : 2, teams = {};
       shuffle(ids.slice()).forEach((pid, i) => { teams[pid] = i % k; });
       this.round.teams = teams; this.round.nTeams = k;
-      this.round.quota = n - Math.floor(n / k);
+      if (!this.points) this.round.quota = n - Math.floor(n / k);
     }
     if (map.mode === 'hunt') {
       for (const pid of shuffle(ids.slice()).slice(0, quota)) this.round.flags.add(pid);
@@ -128,7 +141,7 @@ class Room {
   }
   roundMsg() {
     const r = this.round;
-    return { t: 'round', idx: r.idx, mapId: r.mapId, seed: r.seed, startAt: r.startAt, endAt: r.endAt, quota: r.quota, mode: r.mode, finalType: r.finalType, ids: r.ids, spawns: r.spawns, players: this.matchPlayers, flags: [...r.flags], tiles: [...r.world.tileFall], teams: r.teams, nTeams: r.nTeams, paint: [...r.paint], qualified: r.qualified, eliminated: r.eliminated, now: now() };
+    return { t: 'round', idx: r.idx, mapId: r.mapId, seed: r.seed, startAt: r.startAt, endAt: r.endAt, quota: r.quota, mode: r.mode, finalType: r.finalType, ids: r.ids, spawns: r.spawns, players: this.matchPlayers, flags: [...r.flags], tiles: [...r.world.tileFall], teams: r.teams, nTeams: r.nTeams, paint: [...r.paint], qualified: r.qualified, eliminated: r.eliminated, now: now(), scoring: this.scoring, mult: r.mult, rounds: this.roundsCfg, totals: [...this.scores] };
   }
 
   qualify(pid) {
@@ -137,6 +150,11 @@ class Room {
     r.alive.delete(pid); r.qualified.push(pid);
     this.release(pid);
     this.broadcast({ t: 'q', id: pid, place: r.qualified.length });
+    if (r.points) {
+      if (r.alive.size === 0) this.endRound();
+      else if (r.qualified.length >= Math.ceil(r.ids.length / 2) && r.endAt > now() + 25000) { r.endAt = now() + 25000; this.broadcast({ t: 'endAt', endAt: r.endAt }); }
+      return;
+    }
     if (r.mode === 'final' && r.finalType === 'race') this.endRound();
     else if (r.mode === 'race' && r.qualified.length >= r.quota) this.endRound();
   }
@@ -146,6 +164,7 @@ class Room {
     r.alive.delete(pid); r.eliminated.push(pid);
     this.release(pid);
     this.broadcast({ t: 'elim', id: pid, quit });
+    if (r.points) { if (r.alive.size === 0) this.endRound(); return; }
     if ((r.mode === 'survival' || r.finalType === 'survival') && r.alive.size <= r.quota) this.endRound();
     if (r.mode === 'race' && r.alive.size === 0) this.endRound();
   }
@@ -172,6 +191,19 @@ class Room {
       this.broadcast({ t: 'flags', ids: [...r.flags], from: tid, to: c.id });
       setTimeout(() => { if (c.grabbing === tid) { this.release(c.id); } }, 300);
     }
+  }
+  shove(c, tid) {
+    const r = this.round, tn = now();
+    if (!r || r.ended || tn < r.startAt || !r.alive.has(c.id) || !r.alive.has(tid) || (c.shoveCd || 0) > tn) return;
+    const t = this.members.get(tid);
+    if (!t || !t.p || !c.p) return;
+    const dx = t.p[0] - c.p[0], dz = t.p[2] - c.p[2];
+    if (Math.hypot(dx, dz, t.p[1] - c.p[1]) > 2.4) return;
+    c.shoveCd = tn + 1200;
+    if (c.grabbing === tid) this.ungrab(c);
+    this.broadcast({ t: 'shove', a: c.id, b: tid, d: [+dx.toFixed(2), +dz.toFixed(2)] });
+    if (t.bot && t.pl) applyShove(t.pl, dx, dz);
+    if (c.bot && c.pl) c.pl.shoveT = 0.3;
   }
   ungrab(c) {
     if (c.grabbing == null) return;
@@ -200,11 +232,59 @@ class Room {
     r.paint.set(tid, tm);
     this.broadcast({ t: 'paint', id: tid, team: tm });
   }
+  fell(pid) { // modo pontos: cai, some por 2 s e volta
+    const r = this.round;
+    if (!r || r.ended || !r.alive.has(pid)) return;
+    r.down.set(pid, now() + 2000);
+  }
+  roundPoints(r) {
+    const pts = new Map(r.ids.map(id => [id, 0]));
+    const n = r.ids.length;
+    if (r.mode === 'race' || r.finalType === 'race') {
+      r.qualified.forEach((id, i) => pts.set(id, Math.round(3 + 17 * (n - 1 - i) / Math.max(1, n - 1))));
+    } else if (r.mode === 'survival' || r.finalType === 'survival') {
+      const dur = (r.endAt - r.startAt) / 1000;
+      for (const [id, s] of r.aliveT) pts.set(id, Math.round(20 * Math.min(1, s / dur)));
+    } else if (r.mode === 'hunt') {
+      const dur = (r.endAt - r.startAt) / 1000;
+      for (const [id, s] of r.holdT) pts.set(id, Math.round(15 * Math.min(1, s / dur)));
+      for (const id of r.flags) pts.set(id, (pts.get(id) || 0) + 5);
+    } else if (r.mode === 'team') {
+      const score = Array(r.nTeams).fill(0);
+      for (const tm of r.paint.values()) score[tm]++;
+      const order = score.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+      const val = [15, 8, 3];
+      for (const id of r.ids) pts.set(id, val[order.indexOf(r.teams[id])] ?? 0);
+      r.score = score; r.lose = order[order.length - 1];
+    }
+    for (const [id, v] of pts) pts.set(id, v * r.mult);
+    return pts;
+  }
+  endRoundPoints(r) {
+    const pts = this.roundPoints(r);
+    for (const [id, v] of pts) if (this.scores.has(id)) this.scores.set(id, this.scores.get(id) + v);
+    const ranking = [...this.scores].sort((a, b) => b[1] - a[1]);
+    const last = this.roundIdx >= this.roundsCfg - 1;
+    r.alive.clear();
+    this.broadcast({ t: 'rend', scoring: 'points', points: [...pts], totals: ranking, idx: r.idx, rounds: this.roundsCfg, final: last, mult: r.mult, qualified: [], eliminated: [], score: r.score || null, lose: r.lose ?? null });
+    this.roundIdx++;
+    setTimeout(() => {
+      if (!rooms.has(this.code)) return;
+      const ids = r.ids.filter(id => this.members.has(id));
+      if (last || ids.length === 0) {
+        const w = ranking[0] ? ranking[0][0] : null;
+        this.broadcast({ t: 'mend', winner: w, name: this.matchPlayers.find(p => p.id === w)?.name || null, ranking, scoring: 'points' });
+        this.round = null;
+        setTimeout(() => this.backToLobby(), 12000);
+      } else this.nextRound(ids);
+    }, 6500);
+  }
   endRound() {
     const r = this.round;
     if (!r || r.ended) return;
     r.ended = true;
     for (const c of this.members.values()) { if (c.grabbing != null) this.ungrab(c); }
+    if (r.points) return this.endRoundPoints(r);
     let next;
     if (r.mode === 'team') {
       const score = Array(r.nTeams).fill(0);
@@ -270,18 +350,26 @@ class Room {
     // Soltar agarrões longos
     for (const c of this.members.values()) if (c.grabbing != null && tn - c.grabT > 2500) this.ungrab(c);
     if (t >= 0) this.simBots(r, t);
+    if (r.points && t >= 0) {
+      const dt = r.lastTick ? (tn - r.lastTick) / 1000 : 0; r.lastTick = tn;
+      for (const id of r.alive) {
+        if ((r.down.get(id) || 0) > tn) continue;
+        r.aliveT.set(id, (r.aliveT.get(id) || 0) + dt);
+        if (r.flags.has(id)) r.holdT.set(id, (r.holdT.get(id) || 0) + dt);
+      }
+    }
     // Snapshot
     const pl = [];
     for (const id of r.alive) {
       const c = this.members.get(id);
-      if (!c || !c.p) continue;
+      if (!c || !c.p || (r.down.get(id) || 0) > tn) continue;
       pl.push([id, +c.p[0].toFixed(2), +c.p[1].toFixed(2), +c.p[2].toFixed(2), +(c.yaw || 0).toFixed(2), c.a || 0, (c.grabbedBy != null ? 1 : 0) | (r.flags.has(id) ? 2 : 0)]);
     }
     this.broadcast({ t: 's', st: tn, pl });
     // Fim por tempo
     if (tn >= r.endAt) this.endRound();
     else if ((r.mode === 'hunt' || r.mode === 'team') && r.alive.size === 0) this.endRound();
-    else if (r.mode === 'final' && r.finalType === 'survival' && r.alive.size <= 1) this.endRound();
+    else if (!r.points && r.mode === 'final' && r.finalType === 'survival' && r.alive.size <= 1) this.endRound();
   }
 
   simBots(r, t1) {
@@ -306,11 +394,14 @@ class Room {
         if (s === 0) { b.lastInp = b.brain.think(pl, r.world, t, dt * steps, { flags: r.flags, id: b.id, others, teams: r.teams, paint: r.paint }); inp = b.lastInp; }
         else inp = { mx: b.lastInp.mx, mz: b.lastInp.mz };
         if (s === 0 && b.lastInp.grab != null && b.grabbing == null) this.tryGrab(b, b.lastInp.grab);
+        if (s === 0 && b.lastInp.shove != null) this.shove(b, b.lastInp.shove);
+        if (b.grabbedBy != null) { const g = this.members.get(b.grabbedBy); if (g && g.p) applyDrag(pl, g.p, dt); }
         if (b.grabbing != null && s === 0 && (!b.lastInp.grab || Math.random() < 0.05)) this.ungrab(b);
         stepPlayer(pl, inp, r.world, dt, others.filter(o => o.id !== b.id).map(o => o.p), {
           onZone: (z) => {
             if (z.zone === 'cp' && z.cp > b.cp) b.cp = z.cp;
             else if (z.zone === 'finish' && r.mode === 'race') this.qualify(b.id);
+            else if (z.zone === 'crown' && r.finalType === 'race' && r.points) this.qualify(b.id);
             else if (z.zone === 'crown' && r.finalType === 'race') this.qualify(b.id);
           },
           onTile: (o) => this.touchTile(o.id),
@@ -330,6 +421,14 @@ class Room {
       b.pl = newPlayer(sp, 0); b.brain.reset(); b.botFallT = 0.4;
     } else if (map.mode === 'hunt' || map.mode === 'team') {
       b.pl = newPlayer(map.spawns[Math.floor(Math.random() * map.spawns.length)], 0); b.botFallT = 0.4;
+    } else if (r.points) {
+      let sp = map.spawns[Math.floor(Math.random() * map.spawns.length)];
+      if (map.arena && map.arena.tiles) {
+        const fresh = r.world.crumbles.filter(o => o.on && !r.world.tileFall.has(o.id));
+        if (fresh.length) { const o = fresh[Math.floor(Math.random() * fresh.length)]; sp = [o.wp[0], o.wp[1] + 1.2, o.wp[2]]; }
+      }
+      b.pl = newPlayer(sp, 0); b.brain.reset(); b.botFallT = 2; b.p = b.pl.p;
+      this.fell(b.id);
     } else this.eliminate(b.id);
   }
 }
@@ -377,7 +476,10 @@ export function handle(c, raw) {
         if (room && room.state === 'waiting' && room.humans()[0] === c) { room.countdown = now() + 3000; room.broadcast(room.lobbyInfo()); }
         break;
       case 'cfg':
-        if (room && room.state === 'waiting' && room.humans()[0] === c) { room.fillBots = !!m.fillBots; room.broadcast(room.lobbyInfo()); }
+        if (room && room.state === 'waiting' && room.humans()[0] === c) { room.fillBots = !!m.fillBots;
+          if (m.scoring === 'elim' || m.scoring === 'points') room.scoring = m.scoring;
+          if ([3, 5, 7].includes(m.rounds)) room.roundsCfg = m.rounds;
+          room.broadcast(room.lobbyInfo()); }
         break;
       case 'st':
         if (r && r.alive.has(c.id) && Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite)) {
@@ -391,12 +493,13 @@ export function handle(c, raw) {
         }
         break;
       case 'fell':
-        if (r && (r.mode === 'survival' || r.finalType === 'survival') && now() > r.startAt) room.eliminate(c.id);
+        if (r && (r.mode === 'survival' || r.finalType === 'survival') && now() > r.startAt) { if (r.points) room.fell(c.id); else room.eliminate(c.id); }
         break;
       case 'tile': if (r && r.alive.has(c.id) && Number.isInteger(m.id)) room.touchTile(m.id); break;
       case 'paint': if (r && Number.isInteger(m.id)) room.paint(c.id, m.id); break;
       case 'grab': if (r && Number.isInteger(m.id)) room.tryGrab(c, m.id); break;
       case 'ungrab': if (room) room.ungrab(c); break;
+      case 'shove': if (r && Number.isInteger(m.id)) room.shove(c, m.id); break;
       case 'emote': if (room) room.broadcast({ t: 'emote', id: c.id, e: Math.max(0, Math.min(3, m.e | 0)) }); break;
       case 'chat': if (room) room.broadcast({ t: 'chat', id: c.id, name: c.name, msg: String(m.msg || '').replace(/[<>]/g, '').slice(0, 80) }); break;
     }
