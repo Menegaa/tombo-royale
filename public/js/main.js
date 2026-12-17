@@ -81,6 +81,8 @@ const serverNow = () => Date.now() + offset;
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
 // Modo solo: as regras do servidor rodam aqui mesmo, contra 19 bots.
 const SOLO = window.TOMBO_SOLO || /[?&]solo/.test(location.search);
+// Mantém o servidor acordado em hospedagens grátis que dormem sem tráfego HTTP (ex.: Render).
+if (!SOLO) setInterval(() => { if (ws && ws.readyState === 1) fetch('health', { cache: 'no-store' }).catch(() => {}); }, 4 * 60 * 1000);
 let soloRoom = null;
 class LocalSocket {
   constructor(R) {

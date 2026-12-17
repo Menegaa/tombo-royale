@@ -1,10 +1,9 @@
 {
   "name": "tombo-royale",
   "version": "1.0.0",
-  "description": "",
+  "description": "Party game 3D multiplayer no navegador (até 20 jogadores).",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node server/index.js",
     "sim": "node tests/sim.js"
   },
@@ -15,5 +14,8 @@
     "three": "^0.187.0",
     "ws": "^8.23.3"
   },
-  "type": "module"
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  }
 }

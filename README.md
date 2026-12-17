@@ -66,3 +66,12 @@ Variáveis de depuração do servidor: `LOBBY_WAIT` (ms), `FORCE_MAP=<id>`, `FOR
 O anfitrião escolhe **Eliminação** ou **Pontos** e o número de rodadas (3, 5 ou 7). No modo Pontos ninguém é eliminado:
 corrida pontua pela colocação, sobrevivência pelo tempo em pé (quem cai volta em 2 s), caça pelo tempo com a bandeira,
 times pela colocação do time. A última rodada vale o dobro. Ganha quem somar mais pontos.
+
+## Colocar no ar (Render, grátis)
+
+1. Em [render.com](https://render.com), entre com o GitHub e escolha **New → Blueprint**.
+2. Selecione o repositório `tombo-royale`. O Render lê o `render.yaml` e cria o serviço grátis sozinho.
+3. Quando terminar, o jogo fica em `https://tombo-royale-XXXX.onrender.com`. Mande o link pros amigos.
+
+No plano grátis o servidor dorme depois de ~15 min sem ninguém; a primeira entrada leva 30–60 s pra acordar.
+Durante a partida ele fica acordado (o jogo manda um sinal a cada 4 min por garantia).

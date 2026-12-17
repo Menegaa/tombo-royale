@@ -1,0 +1,12 @@
+# Blueprint do Render: um serviço web grátis com o servidor do jogo (HTTP + WebSocket).
+services:
+  - type: web
+    name: tombo-royale
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
