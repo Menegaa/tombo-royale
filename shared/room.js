@@ -7,6 +7,7 @@ import { encodeSnap } from './net.js';
 const MAX_PLAYERS = 20;
 const TICK = 33; // ~30 Hz: snapshots mais frequentes = menos atraso entre jogadores
 const INTRO_MS = 6000; // apresentação + contagem
+const SPIN_MS = 4500; // roleta de mapas antes da apresentação
 const CFG = { lobbyWait: 20000, forceMap: null, forceMode: null };
 export function configure(o) { Object.assign(CFG, o); }
 const LOBBY_WAIT_ = () => CFG.lobbyWait;
@@ -119,7 +120,7 @@ export class Room {
     const order = shuffle(ids.slice());
     const spawns = {};
     order.forEach((pid, i) => { spawns[pid] = i % map.spawns.length; });
-    const startAt = now() + INTRO_MS;
+    const startAt = now() + SPIN_MS + INTRO_MS;
     this.round = {
       idx: this.roundIdx, mapId: id, seed, map, world, quota, startAt, endAt: startAt + map.duration * 1000,
       mode: map.mode, finalType: map.finalType, ids, spawns, alive: new Set(ids), qualified: [], eliminated: [],
@@ -149,7 +150,7 @@ export class Room {
   }
   roundMsg() {
     const r = this.round;
-    return { t: 'round', idx: r.idx, mapId: r.mapId, seed: r.seed, startAt: r.startAt, endAt: r.endAt, quota: r.quota, mode: r.mode, finalType: r.finalType, ids: r.ids, spawns: r.spawns, players: this.matchPlayers, flags: [...r.flags], tiles: [...r.world.tileFall], teams: r.teams, nTeams: r.nTeams, paint: [...r.paint], qualified: r.qualified, eliminated: r.eliminated, now: now(), scoring: this.scoring, mult: r.mult, rounds: this.roundsCfg, totals: [...this.scores] };
+    return { t: 'round', idx: r.idx, mapId: r.mapId, seed: r.seed, startAt: r.startAt, endAt: r.endAt, quota: r.quota, mode: r.mode, finalType: r.finalType, ids: r.ids, spawns: r.spawns, players: this.matchPlayers, flags: [...r.flags], tiles: [...r.world.tileFall], teams: r.teams, nTeams: r.nTeams, paint: [...r.paint], qualified: r.qualified, eliminated: r.eliminated, now: now(), scoring: this.scoring, mult: r.mult, rounds: this.roundsCfg, totals: [...this.scores], spinEnd: r.startAt - INTRO_MS };
   }
 
   qualify(pid) {
