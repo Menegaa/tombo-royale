@@ -158,7 +158,7 @@ function handle(m) {
     }
     case 'err': $('menuErr').textContent = m.msg; showScreen('menu'); if (inviteCode) { clearInvite(); $('btnPlay').textContent = 'JOGAR'; $('btnPlay').onclick = playClick; } break;
     case 'lobby': lobby = m; if (m.state === 'waiting') { endGame(); showScreen('lobby'); renderLobby(); } break;
-    case 'match': matchPlayers = new Map(m.players.map(p => [p.id, p])); break;
+    case 'match': matchPlayers = new Map(m.players.map(p => [p.id, p])); preloadThumbs(Object.values(POOLS).flat()); break;
     case 'round': startRound(m); break;
     case 's': if (G) onSnapshot(m); break;
     case 'q': if (G) onQualify(m); break;
@@ -214,12 +214,16 @@ function stopRoulette() {
   if (roulette) { cancelAnimationFrame(roulette.raf); clearTimeout(roulette.done); roulette = null; }
   $('roulette').classList.add('hidden');
 }
-function spinCard(meta) {
+// Prévias geradas por tools/thumbs.cjs (public/img/maps/<id>.jpg); sem imagem, fica o gradiente do modo.
+function spinCard(id, meta) {
   const d = document.createElement('div'); d.className = 'rcard';
-  d.style.background = `linear-gradient(160deg, ${MODE_COLOR[meta.mode]}, #3a1f6b)`;
-  d.innerHTML = `<div class="ricon">${MODE_ICON[meta.mode]}</div><div class="rname">${esc(meta.name)}</div><div class="rmode" style="background:${MODE_COLOR[meta.mode]}">${MODE_LABEL[meta.mode]}</div>`;
+  d.style.backgroundColor = MODE_COLOR[meta.mode];
+  d.style.backgroundImage = `url(img/maps/${id}.jpg), linear-gradient(160deg, ${MODE_COLOR[meta.mode]}, #3a1f6b)`;
+  d.innerHTML = `<div class="rmode" style="background:${MODE_COLOR[meta.mode]}">${MODE_ICON[meta.mode]} ${MODE_LABEL[meta.mode]}</div><div class="rname">${esc(meta.name)}</div>`;
   return d;
 }
+const thumbsLoaded = new Set();
+function preloadThumbs(ids) { for (const id of ids) if (!thumbsLoaded.has(id)) { thumbsLoaded.add(id); new Image().src = `img/maps/${id}.jpg`; } }
 // Faixa de cartas que gira e desacelera até parar no mapa sorteado (ms = tempo até a apresentação).
 function spinRoulette(map, ms, onDone) {
   stopRoulette();
@@ -232,8 +236,8 @@ function spinRoulette(map, ms, onDone) {
   let prev = null;
   for (let i = 0; i < N; i++) {
     let c;
-    if (i === target) c = spinCard({ name: map.name, mode: map.mode });
-    else { let id; do { id = others[Math.floor(Math.random() * others.length)]; } while (others.length > 1 && id === prev); prev = id; c = spinCard(metaOf(id)); }
+    if (i === target) c = spinCard(map.id, { name: map.name, mode: map.mode });
+    else { let id; do { id = others[Math.floor(Math.random() * others.length)]; } while (others.length > 1 && id === prev); prev = id; c = spinCard(id, metaOf(id)); }
     strip.appendChild(c); cards.push(c);
   }
   $('roulette').classList.remove('hidden');

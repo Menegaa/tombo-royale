@@ -11,11 +11,12 @@ const PORT = +process.env.PORT || 3000;
 configure({ lobbyWait: +process.env.LOBBY_WAIT || 20000, forceMap: process.env.FORCE_MAP || null, forceMode: process.env.FORCE_MODE || null });
 
 // ------------------------------------------------------------ HTTP estático
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
 const ROUTES = [
   ['/lib/', path.join(ROOT, 'node_modules/three/build/')],
   ['/addons/', path.join(ROOT, 'node_modules/three/examples/jsm/')],
   ['/shared/', path.join(ROOT, 'shared/')],
+  ['/tools/', path.join(ROOT, 'tools/')],
   ['/', path.join(ROOT, 'public/')],
 ];
 const server = http.createServer((req, res) => {

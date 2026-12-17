@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>thumbs</title>
+<style>html,body{margin:0;overflow:hidden;background:#000}canvas{display:block;width:100vw;height:100vh}</style>
+<script type="importmap">{ "imports": { "three": "/lib/three.module.js" } }</script>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+// Página de ferramenta: renderiza a prévia de um mapa (?id=...) para tools/thumbs.cjs fotografar.
+import * as THREE from 'three';
+import { createRenderer, MapView } from '/js/render.js';
+import { makeCharacter } from '/js/character.js';
+import { buildMap } from '/shared/maps.js';
+const COLORS = ['#ff5d8f', '#ffb84d', '#ffe14d', '#7ee081', '#4dd4ff', '#6b8cff', '#b26bff', '#ff7bd5', '#4dffc3', '#ff6b4d'];
+const id = new URLSearchParams(location.search).get('id');
+const { scene, camera, sun, renderer } = createRenderer(document.getElementById('c'));
+const map = buildMap(id, [...id].reduce((h, ch) => h * 31 + ch.charCodeAt(0), 7) >>> 0); // tema varia por mapa
+const race = map.mode === 'race' || map.finalType === 'race';
+const view = new MapView(scene, map);
+view.update(3, 0.016, new Map());
+// Enquadramento a partir da largada (os objetos podem ter poses/limites enganosos)
+const S = map.spawns, n = S.length;
+const c = S.reduce((v, p) => v.add(new THREE.Vector3(p[0] / n, p[1] / n, p[2] / n)), new THREE.Vector3());
+for (let i = 0; i < Math.min(12, n); i++) {
+  const sp = S[i], ch = makeCharacter({ color: COLORS[i % 10], color2: COLORS[(i + 4) % 10], hat: i % 6, eyes: i % 3 });
+  ch.position.set(sp[0], sp[1] - 0.5, sp[2]); ch.rotation.y = race ? 0 : Math.atan2(-sp[0], -sp[2]);
+  scene.add(ch);
+}
+let pos, look, R;
+if (race) {
+  const z0 = Math.min(...S.map(p => p[2]));
+  pos = new THREE.Vector3(c.x + 3, c.y + 8.5, z0 - 9);
+  look = new THREE.Vector3(c.x, c.y + 3, z0 + 26);
+  R = 60;
+} else {
+  const ar = map.arena || {};
+  R = ar.r || (ar.w ? Math.max(ar.w, ar.d) / 2 : Math.max(...S.map(p => Math.hypot(p[0] - c.x, p[2] - c.z))) + 3);
+  pos = new THREE.Vector3(c.x + R * 0.4, c.y + R * 0.72 + 3, c.z - R * 1.02 - 3);
+  look = new THREE.Vector3(c.x, c.y - 0.5, c.z + R * 0.1);
+}
+camera.fov = 55; camera.position.copy(pos); camera.lookAt(look); camera.updateProjectionMatrix();
+sun.position.set(c.x + 30, c.y + 60, c.z - 20 + (race ? 25 : 0)); sun.target.position.set(c.x, c.y, c.z + (race ? 25 : 0));
+const sc = sun.shadow.camera; sc.left = -R - 10; sc.right = R + 10; sc.top = R + 10; sc.bottom = -R - 10; sc.far = 300; sc.updateProjectionMatrix();
+renderer.render(scene, camera);
+requestAnimationFrame(() => { renderer.render(scene, camera); document.title = 'ready'; });
+</script></body></html>
