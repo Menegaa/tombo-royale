@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { createRenderer, MapView } from './render.js';
 import { makeCharacter, animate, HATS, EYES } from './character.js';
 import { initAudio, sfx, startMusic, toggleMusic } from './audio.js';
-import { buildMap } from '/shared/maps.js';
-import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, mod } from '/shared/physics.js';
-import { BotBrain } from '/shared/bots.js';
+import { buildMap } from '../shared/maps.js';
+import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, mod } from '../shared/physics.js';
+import { BotBrain } from '../shared/bots.js';
 
 const $ = (id) => document.getElementById(id);
 const { scene, camera, sun, renderer } = createRenderer($('game'));
@@ -17,8 +17,8 @@ const isTouch = 'ontouchstart' in window;
 const evlog = [];
 
 // ---------------------------------------------------------------- Perfil
-const prof = Object.assign({ name: '', color: COLORS[Math.floor(Math.random() * 8)], color2: COLORS[4], hat: 1, eyes: 0 }, JSON.parse(localStorage.getItem('tr_prof') || '{}'));
-const saveProf = () => localStorage.setItem('tr_prof', JSON.stringify(prof));
+const prof = Object.assign({ name: '', color: COLORS[Math.floor(Math.random() * 8)], color2: COLORS[4], hat: 1, eyes: 0 }, (() => { try { return JSON.parse(localStorage.getItem('tr_prof') || '{}'); } catch { return {}; } })());
+const saveProf = () => { try { localStorage.setItem('tr_prof', JSON.stringify(prof)); } catch {} };
 $('name').value = prof.name;
 function swatches(el, key) {
   el.innerHTML = '';
@@ -79,10 +79,27 @@ let ws = null, myId = null, offset = 0, bestRtt = 1e9, pingTimer = null;
 let lobby = null, matchPlayers = new Map(), G = null, screen = 'menu', lastJoin = null;
 const serverNow = () => Date.now() + offset;
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
-function connect(join) {
+// Modo solo: as regras do servidor rodam aqui mesmo, contra 19 bots.
+const SOLO = window.TOMBO_SOLO || /[?&]solo/.test(location.search);
+let soloRoom = null;
+class LocalSocket {
+  constructor(R) {
+    this.readyState = 1; this.R = R;
+    const pipe = { readyState: 1, send: (d) => queueMicrotask(() => this.onmessage && this.onmessage({ data: d })) };
+    this.c = R.connect(pipe);
+    setTimeout(() => this.onopen && this.onopen());
+  }
+  send(d) { queueMicrotask(() => this.R.handle(this.c, d)); }
+  close() {}
+}
+async function connect(join) {
   lastJoin = join;
   if (ws && ws.readyState === 1) { send(join); return; }
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  if (SOLO) {
+    soloRoom ||= await import('../shared/room.js');
+    soloRoom.configure({ lobbyWait: 4000 });
+    ws = new LocalSocket(soloRoom);
+  } else ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   ws.onopen = () => {
     send(join); bestRtt = 1e9;
     clearInterval(pingTimer);
@@ -321,7 +338,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (screen !== 'game') return;
   if (e.button === 2) { diveQ = true; return; }
   if (G && !G.alive && !G.winnerShow) nextSpectate(1);
-  if (!isTouch && !document.pointerLockElement) canvas.requestPointerLock?.();
+  if (!isTouch && !document.pointerLockElement) try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch {}
   dragging = true;
 });
 addEventListener('mouseup', () => { dragging = false; });
@@ -541,6 +558,12 @@ function frame(now) {
   else updatePreview(dt, now / 1000);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
+}
+if (SOLO) {
+  document.querySelector('.row2').classList.add('hidden');
+  $('btnPlay').textContent = 'JOGAR SOLO';
+  $('menuErr').style.color = '#fff';
+  $('menuErr').textContent = 'Você contra 19 bots. Multiplayer: rode o servidor (veja o README).';
 }
 showScreen('menu');
 requestAnimationFrame(frame);

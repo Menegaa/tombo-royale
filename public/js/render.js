@@ -1,7 +1,7 @@
 // Cena, céu, gosma e construção visual dos mapas.
 import * as THREE from 'three';
 import { makeCrown } from './character.js';
-import { TILE_DELAY } from '/shared/physics.js';
+import { TILE_DELAY } from '../shared/physics.js';
 
 export function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });

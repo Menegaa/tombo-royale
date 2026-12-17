@@ -11,6 +11,10 @@ npm start
 
 Abra `http://localhost:3000`. Para jogar com amigos na mesma rede, use o IP da máquina (`http://192.168.x.x:3000`). Para jogar pela internet, publique em qualquer host Node com WebSocket (Render, Railway, Fly.io, VPS); a porta vem de `PORT`.
 
+## Modo solo (sem servidor)
+
+Abra `http://localhost:3000/?solo` para jogar contra 19 bots: as mesmas regras do servidor (`shared/room.js`) rodam no navegador. A página estática do modo solo pode ser hospedada em qualquer lugar copiando `public/`, `shared/` e os arquivos `three.module.js` e `three.core.js` (em `lib/`) e definindo `window.TOMBO_SOLO = true` no `index.html`.
+
 ## Como funciona uma partida
 
 1. **Jogar** entra na fila pública (sala com até 20). **Criar sala privada** gera um código de 4 letras para chamar amigos.
@@ -39,6 +43,7 @@ WASD/setas mover · Espaço pular · E ou botão direito mergulhar · Shift/Q ag
 ## Arquitetura
 
 - `shared/` roda igual no cliente e no servidor: física (`physics.js`), mapas (`maps.js`), IA dos bots (`bots.js`).
+- `shared/room.js`: salas, rodadas e regras; usado pelo servidor e pelo modo solo.
 - `server/index.js`: HTTP estático + WebSocket. O servidor manda nas regras (classificação, eliminação, azulejos, bandeiras, pintura, agarrão) e simula os bots; envia snapshots a 20 Hz.
 - `public/`: Three.js. Cada cliente simula o próprio personagem (resposta imediata) e interpola os outros.
 - Sincronização: os obstáculos são funções determinísticas do tempo do servidor, então todos os clientes veem a mesma coisa sem trafegar dados de obstáculos.
