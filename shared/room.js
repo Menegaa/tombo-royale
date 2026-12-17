@@ -1,6 +1,6 @@
 // Lógica de salas e rodadas. Roda no servidor Node e, no modo solo, no próprio navegador.
 import { buildMap, POOLS } from './maps.js';
-import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, applyShove, applyDrag } from './physics.js';
+import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, applyShove, applyDrag, raceRespawn } from './physics.js';
 import { BotBrain, botName } from './bots.js';
 
 const MAX_PLAYERS = 20;
@@ -20,11 +20,11 @@ function code4() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function info(c) { return { id: c.id, name: c.name, color: c.color, color2: c.color2, hat: c.hat, eyes: c.eyes, bot: !!c.bot }; }
 
-class Room {
+export class Room {
   constructor(code, isPublic) {
     this.code = code; this.isPublic = isPublic;
     this.members = new Map(); // todos (humanos + bots)
-    this.state = 'waiting'; this.countdown = null; this.fillBots = true;
+    this.state = 'waiting'; this.countdown = null; this.botsTo = 10;
     this.scoring = 'elim'; this.roundsCfg = 5; this.scores = new Map();
     this.round = null; this.roundIdx = 0; this.usedMaps = new Set();
     this.timer = setInterval(() => this.tick(), TICK);
@@ -33,7 +33,7 @@ class Room {
   broadcast(msg) { const s = JSON.stringify(msg); for (const c of this.members.values()) if (c.ws && c.ws.readyState === 1) c.ws.send(s); }
   lobbyInfo() {
     const host = this.humans()[0];
-    return { t: 'lobby', code: this.code, isPublic: this.isPublic, state: this.state, players: [...this.members.values()].filter(c => !c.bot).map(info), countdown: this.countdown ? Math.max(0, this.countdown - now()) : null, fillBots: this.fillBots, scoring: this.scoring, rounds: this.roundsCfg, host: host && host.id, max: MAX_PLAYERS };
+    return { t: 'lobby', code: this.code, isPublic: this.isPublic, state: this.state, players: [...this.members.values()].filter(c => !c.bot).map(info), countdown: this.countdown ? Math.max(0, this.countdown - now()) : null, bots: this.botsTo, scoring: this.scoring, rounds: this.roundsCfg, host: host && host.id, max: MAX_PLAYERS };
   }
   join(c) {
     c.room = this; this.members.set(c.id, c);
@@ -56,15 +56,17 @@ class Room {
   }
   destroy() { clearInterval(this.timer); rooms.delete(this.code); }
 
+  // Precisa de pelo menos 2 participantes (humanos + bots), senão a partida acaba na hora.
+  canStart() { return Math.max(this.humans().length, Math.min(MAX_PLAYERS, this.botsTo)) >= 2; }
   startMatch() {
     this.state = 'playing'; this.countdown = null; this.roundIdx = 0; this.usedMaps.clear();
     for (const c of [...this.members.values()]) if (c.bot) this.members.delete(c.id);
     const humans = this.humans();
     for (const h of humans) h.spectator = false;
     let participants = humans.slice(0, MAX_PLAYERS);
-    if (this.fillBots) {
+    if (this.botsTo > participants.length) {
       const names = shuffle([...Array(24).keys()]);
-      for (let i = participants.length; i < MAX_PLAYERS; i++) {
+      for (let i = participants.length; i < Math.min(MAX_PLAYERS, this.botsTo); i++) {
         const b = { id: nextId++, bot: true, name: botName(names[i % 24]), color: COLORS[Math.floor(Math.random() * COLORS.length)], color2: COLORS[Math.floor(Math.random() * COLORS.length)], hat: Math.floor(Math.random() * 6), eyes: Math.floor(Math.random() * 3), brain: new BotBrain(Math.floor(Math.random() * 1e9)) };
         this.members.set(b.id, b); participants.push(b);
       }
@@ -81,7 +83,8 @@ class Room {
     if (this.points) {
       if (this.roundIdx >= this.roundsCfg - 1) mode = 'final';
       else {
-        const opts = (n >= 4 ? ['race', 'race', 'survival', 'hunt', 'team'] : ['race', 'race', 'survival', 'hunt']).filter(m => m !== this.lastMode);
+        let opts = (n >= 4 ? ['race', 'race', 'survival', 'hunt', 'team'] : ['race', 'race', 'survival', 'hunt']).filter(m => m !== this.lastMode && POOLS[m].some(id => !this.usedMaps.has(id)));
+        if (!opts.length) opts = ['race', 'survival'];
         mode = this.roundIdx === 0 ? 'race' : opts[Math.floor(Math.random() * opts.length)];
       }
       this.lastMode = mode;
@@ -198,7 +201,7 @@ class Room {
     const t = this.members.get(tid);
     if (!t || !t.p || !c.p) return;
     const dx = t.p[0] - c.p[0], dz = t.p[2] - c.p[2];
-    if (Math.hypot(dx, dz, t.p[1] - c.p[1]) > 2.4) return;
+    if (Math.hypot(dx, dz) > 3.6 || Math.abs(t.p[1] - c.p[1]) > 2) return;
     c.shoveCd = tn + 1200;
     if (c.grabbing === tid) this.ungrab(c);
     this.broadcast({ t: 'shove', a: c.id, b: tid, d: [+dx.toFixed(2), +dz.toFixed(2)] });
@@ -341,7 +344,10 @@ class Room {
   tick() {
     const tn = now();
     if (this.state === 'waiting') {
-      if (this.countdown && tn >= this.countdown && this.humans().length) this.startMatch();
+      if (this.countdown && tn >= this.countdown && this.humans().length) {
+        if (this.canStart()) this.startMatch();
+        else { this.countdown = this.isPublic ? tn + 15000 : null; this.broadcast(this.lobbyInfo()); }
+      }
       return;
     }
     const r = this.round;
@@ -416,8 +422,7 @@ class Room {
   botFell(b, r) {
     const map = r.map;
     if (map.mode === 'race' || map.finalType === 'race') {
-      const c = b.cp >= 0 ? map.cps[b.cp] : null;
-      const sp = c ? [c[0] + (Math.random() - 0.5) * c[3], c[1], c[2] + (Math.random() - 0.5) * c[4]] : map.spawns[r.spawns[b.id]];
+      const sp = raceRespawn(map, b.cp, r.world.t, map.spawns[r.spawns[b.id]]);
       b.pl = newPlayer(sp, 0); b.brain.reset(); b.botFallT = 0.4;
     } else if (map.mode === 'hunt' || map.mode === 'team') {
       b.pl = newPlayer(map.spawns[Math.floor(Math.random() * map.spawns.length)], 0); b.botFallT = 0.4;
@@ -473,10 +478,10 @@ export function handle(c, raw) {
       }
       case 'leave': if (room) { room.leave(c); c.room = null; } break;
       case 'start':
-        if (room && room.state === 'waiting' && room.humans()[0] === c) { room.countdown = now() + 3000; room.broadcast(room.lobbyInfo()); }
+        if (room && room.state === 'waiting' && room.humans()[0] === c && room.canStart()) { room.countdown = now() + 3000; room.broadcast(room.lobbyInfo()); }
         break;
       case 'cfg':
-        if (room && room.state === 'waiting' && room.humans()[0] === c) { room.fillBots = !!m.fillBots;
+        if (room && room.state === 'waiting' && room.humans()[0] === c) { if ([0, 10, 20].includes(m.bots)) room.botsTo = m.bots;
           if (m.scoring === 'elim' || m.scoring === 'points') room.scoring = m.scoring;
           if ([3, 5, 7].includes(m.rounds)) room.roundsCfg = m.rounds;
           room.broadcast(room.lobbyInfo()); }

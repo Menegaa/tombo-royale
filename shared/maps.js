@@ -370,17 +370,235 @@ function torre(seed) {
   });
 }
 
+
+// ------------------------------------------------------------ MAPAS NOVOS
+// Bolas rolando por uma rampa reta (de zTop/yTop até zBot/yBot), reaproveitado pelo morro.
+function rampBalls(b, r, x0, x1, zTop, yTop, zBot, yBot, n, colors) {
+  const a = Math.atan2(yTop - yBot, zTop - zBot), L = Math.hypot(zTop - zBot, yTop - yBot);
+  for (let i = 0; i < n; i++) {
+    const rad = rr(r, 0.9, 1.25), x = rr(r, x0, x1), P = rr(r, 5, 8), ph = rr(r, 0, P), spd = rr(r, 6, 9);
+    b.ball([0, -50, 0], rad, pick(r, colors), {
+      knock: 11, ballSpin: true,
+      pose: (t) => {
+        const d = mod(t + ph, P) * spd;
+        if (d > L + 2) return null;
+        const k = Math.min(d, L);
+        return { p: [x, yTop - k * Math.sin(a) + rad * Math.cos(a), zTop - k * Math.cos(a) - rad * Math.sin(a) * 0.2], r: [-d / rad, 0, 0] };
+      },
+    });
+  }
+}
+
+// Corrida: subir o morro enquanto a gosma sobe.
+function morro(seed, opts = {}) {
+  const r = rng(seed), b = new Builder(r), T = b.theme;
+  b.plat(0, 0, 0, 20, 12, T.b);
+  const ramp = (z0, y0, z1, y1, w, col) => {
+    const a = Math.atan2(y1 - y0, z1 - z0), L = Math.hypot(z1 - z0, y1 - y0);
+    b.box([0, (y0 + y1) / 2 - 0.5 * Math.cos(a), (z0 + z1) / 2 + 0.5 * Math.sin(a)], [w, 1, L + 0.6], col, { r: [-a, 0, 0] });
+    for (const sx of [-1, 1]) b.box([sx * (w / 2 + 0.2), (y0 + y1) / 2 + 0.2, (z0 + z1) / 2], [0.4, 0.8, L], T.e, { r: [-a, 0, 0] });
+  };
+  ramp(6, 0, 34, 8, 14, T.a);
+  rampBalls(b, r, -5.5, 5.5, 34, 8, 6, 0, 6, [T.c, T.e]);
+  b.plat(0, 8, 39, 16, 10, T.b);
+  b.checkpoint(0, 0, 8, 37, 16, 4);
+  for (let k = 0; k < 2; k++) b.cyl([rr(r, -5, 5), 8.8, 39 + (k ? 2 : -2)], 0.8, 1.6, T.e, { knock: 8, bumper: true });
+  // Degraus flutuantes subindo em zigue-zague
+  const steps = 6, stepX = [];
+  for (let i = 0; i < steps; i++) {
+    const x = (i % 2 ? 1 : -1) * rr(r, 1.5, 3.5); stepX.push(x); const top = 8 + (i + 1) * 1.15, z = 47 + i * 4.2;
+    b.plat(x, top, z, 5.5, 4.4, i % 2 ? T.c : T.d);
+  }
+  const topB = 8 + steps * 1.15 + 1;
+  b.plat(0, topB, 76, 16, 9, T.b);
+  b.checkpoint(1, 0, topB, 74, 16, 4);
+  // Rampa final com empurradores laterais
+  ramp(80.5, topB, 104, topB + 7, 12, T.a);
+  for (let k = 0; k < 4; k++) {
+    const z = 85 + k * 5, yy = topB + (z - 80.5) / 23.5 * 7 + 0.9, side = k % 2 ? 1 : -1, P = rr(r, 2.2, 3.2), ph = r() * P;
+    b.box([0, yy, z], [4, 1.6, 1.6], T.e, {
+      knock: 8, striped: true,
+      pose: (t) => { const u = mod(t + ph, P) / P, e = u < 0.2 ? u / 0.2 : u < 0.5 ? 1 : u < 0.75 ? 1 - (u - 0.5) / 0.25 : 0; return { p: [side * (7 - 7 * e), yy, z], r: [-Math.atan2(7, 23.5), 0, 0] }; },
+    });
+  }
+  const topC = topB + 7;
+  b.plat(0, topC, 111, 16, 12, T.d);
+  const id = opts.final ? 'morro-final' : 'morro';
+  if (opts.final) {
+    b.zone([0, topC + 1.6, 113], [2.6, 2.6, 2.6], 'crown');
+    b.add({ shape: 'box', deco: 'crown', p: [0, topC + 1.8, 113], size: [1.5, 1, 1.5], color: '#ffd23f' });
+  } else b.finish(0, topC, 113, 16);
+  return finishMap(b, {
+    id, name: opts.final ? 'Cume da Coroa' : 'Morro do Melado', mode: opts.final ? 'final' : 'race', finalType: opts.final ? 'race' : undefined,
+    duration: opts.final ? 200 : 150, killY: -12, killRise: { from: 18, rate: opts.final ? 0.17 : 0.14, max: 14.5 },
+    crownY: topC + 1.8,
+    desc: 'Suba o morro antes que o melado te alcance! Ele sobe sem parar — não fique para trás.' + (opts.final ? ' Quem pegar a coroa no topo vence!' : ''),
+    spawns: spawnGrid(0, 0, 4, 6, 1.6), cps: [[0, 8.6, 37, 12, 2], [0, topB + 0.6, 74, 12, 2]],
+    path: [{ p: [0, 0, 5], w: 5 }, { p: [0, 4, 20], w: 5 }, { p: [0, 8, 36], w: 5 }, { p: [0, 8, 42], w: 4 },
+      ...Array.from({ length: steps }, (_, i) => ({ p: [stepX[i], 0, 47 + i * 4.2], w: 0.8, wait: true })),
+      { p: [0, topB, 74], w: 4 }, { p: [0, topB, 80], w: 3 }, { p: [0, topC, 104], w: 3 }, { p: [0, topC, opts.final ? 113 : 115], w: opts.final ? 0 : 5 }],
+  });
+}
+
+// Corrida: fileiras de portas — umas abrem ao passar, outras são parede.
+function portas(seed) {
+  const r = rng(seed), b = new Builder(r), T = b.theme;
+  b.plat(0, 0, 0, 22, 12, T.b);
+  b.plat(0, 0, 37, 22, 62, T.a);
+  const rows = 5, cols = 6, W = 3.4, path = [{ p: [0, 0, 6], w: 6 }];
+  for (let k = 0; k < rows; k++) {
+    const z = 12 + k * 10, nFake = k < 2 ? 3 : k < 4 ? 2 : 1;
+    const order = [...Array(cols).keys()].sort(() => r() - 0.5).slice(0, nFake);
+    const col = pick(r, [T.c, T.d, T.e]);
+    for (let i = 0; i < cols; i++) {
+      const x = (i - (cols - 1) / 2) * W, fake = order.includes(i);
+      b.box([x, 1.9, z], [W - 0.15, 3.8, 0.7], col, fake ? { deco: 'door' } : { door: true });
+    }
+    for (const sx of [-1, 1]) b.box([sx * (cols * W / 2 + 0.2), 2, z], [0.6, 4.4, 1.1], '#555a70');
+    const fx = (order[Math.floor(r() * order.length)] - (cols - 1) / 2) * W;
+    path.push({ p: [fx, 0, z - 2.5], w: 0.5 }, { p: [fx, 0, z + 1], w: 0.6 });
+    if (k === 2) b.checkpoint(0, 0, 0, z + 4, 22, 3);
+  }
+  b.checkpoint(1, 0, 0, 64, 22, 3);
+  for (let i = 0; i < 2; i++) b.cyl([rr(r, -6, 6), 0.8, 60 + i * 4], 0.8, 1.6, T.e, { knock: 8, bumper: true });
+  b.plat(0, 0, 76, 16, 8, T.d);
+  b.finish(0, 0, 77, 16);
+  path.push({ p: [0, 0, 64], w: 5 }, { p: [0, 0, 78], w: 5 });
+  return finishMap(b, {
+    id: 'portas', name: 'Portas da Sorte', mode: 'race', duration: 120, killY: -10,
+    desc: 'Cada fileira tem portas que se abrem e portas que são parede. Arrisque — ou siga quem já descobriu!',
+    spawns: spawnGrid(0, 0, 3, 7, 1.6), cps: [[0, 0.6, 37, 16, 2], [0, 0.6, 64, 16, 2]], path,
+  });
+}
+
+// Corrida: gangorras que balançam e rolos que giram sob seus pés.
+function gangorra(seed) {
+  const r = rng(seed), b = new Builder(r), T = b.theme;
+  b.plat(0, 0, 0, 18, 12, T.b);
+  for (let i = 0; i < 4; i++) {
+    const z = 13 + i * 11, amp = rr(r, 0.34, 0.44), w = rr(r, 0.8, 1.2), ph = r() * 6, x = (i % 2 ? 1 : -1) * rr(r, 0, 1.5);
+    b.cyl([x, -2, z], 0.4, 3, '#555a70', { deco: 'post' });
+    b.box([x, -0.5, z], [5, 1, 10], i % 2 ? T.c : T.d, { pose: (t) => ({ p: [x, -0.5, z], r: [0, 0, amp * Math.sin(w * t + ph)] }) });
+    if (i > 0) { b.pendulum(x, 8.5, z, 7, rr(r, 0.9, 1.1), rr(r, 2.4, 3.2), r() * 6, T.e, 9); b.box([x, 8.5, z], [9, 0.4, 0.4], '#555a70', { deco: 'beam' }); }
+  }
+  b.plat(0, 0, 55, 16, 8, T.b);
+  b.checkpoint(0, 0, 0, 54, 16, 4);
+  for (let i = 0; i < 3; i++) {
+    const z = 63.5 + i * 8.5, wz = rr(r, 0.9, 1.25) * (i % 2 ? -1 : 1), ph = r() * 6;
+    b.cyl([0, -2.6, z], 2.6, 8, i % 2 ? T.e : T.c, { striped: true, pose: (t) => ({ p: [0, -2.6, z], r: [Math.PI / 2, wz * t + ph, 0] }) });
+  }
+  b.plat(0, 0, 89, 16, 8, T.b);
+  b.checkpoint(1, 0, 0, 88, 16, 4);
+  b.box([0, -0.25, 95], [16, 0.5, 4], '#ff4fa3', { bounce: 16, pad: true });
+  b.plat(0, 3.5, 104, 16, 10, T.d);
+  b.finish(0, 3.5, 106, 16);
+  return finishMap(b, {
+    id: 'gangorra', name: 'Gangorras e Rolos', mode: 'race', duration: 150, killY: -12,
+    desc: 'Atravesse as gangorras sem escorregar, equilibre-se nos rolos giratórios e salte para a chegada!',
+    spawns: spawnGrid(0, 0, 4, 6, 1.6), cps: [[0, 0.6, 54, 12, 2], [0, 0.6, 88, 12, 2]],
+    path: [{ p: [0, 0, 5], w: 4 }, { p: [0, 0, 13], w: 1 }, { p: [0, 0, 24], w: 1 }, { p: [0, 0, 35], w: 1 }, { p: [0, 0, 46], w: 1 }, { p: [0, 0, 55], w: 3 },
+      { p: [0, 0, 62], w: 0.5 }, { p: [0, 0, 70], w: 0.5 }, { p: [0, 0, 79], w: 0.5 }, { p: [0, 0, 88], w: 3 }, { p: [0, 0, 95], w: 3 }, { p: [0, 3.5, 107], w: 5 }],
+  });
+}
+
+// Sobrevivência: paredões com buracos atravessam a arena. Fique no buraco!
+function paredao(seed) {
+  const r = rng(seed), b = new Builder(r), T = b.theme;
+  const H = 11, waves = [];
+  b.plat(0, 0, 0, H * 2, H * 2, T.a, { arena: true });
+  let t0 = 4;
+  for (let k = 0; k < 14; k++) {
+    const axis = k % 2 ? 'x' : 'z', dir = (Math.floor(k / 2) % 2) ? -1 : 1, speed = 3.2 + k * 0.25;
+    const gw = k < 3 ? 3.4 : k < 8 ? 2.9 : 2.5, ng = k < 5 ? 2 : 1;
+    const gaps = []; while (gaps.length < ng) { const c = rr(r, -H + 2.5, H - 2.5); if (gaps.every(g => Math.abs(g - c) > gw + 1.5)) gaps.push(c); }
+    gaps.sort((a, c) => a - c);
+    const wave = { t0, axis, dir, speed, gaps, gw };
+    waves.push(wave);
+    const segs = []; let from = -H - 1;
+    for (const g of gaps) { segs.push([from, g - gw / 2]); from = g + gw / 2; }
+    segs.push([from, H + 1]);
+    const col = pick(r, [T.c, T.e, T.b]), start = t0, life = (2 * H + 6) / speed;
+    for (const [a0, a1] of segs) {
+      if (a1 - a0 < 0.3) continue;
+      const c = (a0 + a1) / 2, len = a1 - a0;
+      b.box([0, -50, 0], axis === 'z' ? [len, 3.4, 1] : [1, 3.4, len], col, {
+        striped: true, wall: true,
+        pose: (t) => { if (t < start || t > start + life) return null; const pos = dir * (-(H + 3) + speed * (t - start)); return { p: axis === 'z' ? [c, 1.7, pos] : [pos, 1.7, c], r: [0, 0, 0] }; },
+      });
+    }
+    t0 += Math.max(3.2, 6.5 - k * 0.25);
+  }
+  return finishMap(b, {
+    id: 'paredao', name: 'Paredão', mode: 'survival', duration: 75, killY: -6,
+    desc: 'Paredões com buracos varrem a arena de todos os lados. Encaixe-se no buraco ou seja empurrado para a gosma!',
+    spawns: spawnRing(0, 0, 0, 8), arena: { type: 'rect', w: H * 2 - 2, d: H * 2 - 2 }, waves, waveH: H,
+  });
+}
+
+// Sobrevivência: o placar mostra uma cor; quem não estiver nela cai.
+function corcerta(seed) {
+  const r = rng(seed), b = new Builder(r), T = b.theme;
+  const N = 7, S = 3.4, half = (N - 1) / 2 * S;
+  const PAL = ['#ff5d8f', '#4dd4ff', '#ffd23f', '#7ee081', '#b28dff'];
+  const SHOW = 5, DROP = 2.5;
+  const cycle = (k) => Math.max(3.6, 7 - k * 0.5);
+  const startOf = []; let acc = 4; for (let k = 0; k < 40; k++) { startOf.push(acc); acc += cycle(k) + DROP; }
+  const roundAt = (t) => { let k = 0; while (k < startOf.length - 1 && t >= startOf[k + 1]) k++; return k; };
+  const nCol = (k) => Math.min(PAL.length, 3 + Math.floor(k / 2));
+  const tiles = [];
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) tiles.push([(i - (N - 1) / 2) * S, (j - (N - 1) / 2) * S]);
+  const cache = new Map();
+  const roundCols = (k) => { if (!cache.has(k)) { const q = rng((seed ^ (k * 7919 + 13)) >>> 0); cache.set(k, [...Array(tiles.length + 1)].map(() => Math.floor(q() * nCol(k)))); } return cache.get(k); };
+  const colOf = (k, idx) => roundCols(k)[idx];
+  const target = (k) => roundCols(k)[tiles.length];
+  const phase = (t) => { const k = roundAt(t), u = t - startOf[k], c = cycle(k); return { k, u, show: c, dropping: u >= c && u < c + DROP, warn: u >= c - 1.5 && u < c }; };
+  tiles.forEach(([x, z], idx) => {
+    b.box([x, -0.3, z], [S - 0.15, 0.6, S - 0.15], PAL[0], {
+      colorAt: (t) => { const ph = phase(t); return PAL[colOf(ph.k, idx)]; },
+      pose: (t) => { if (t < 4) return { p: [x, -0.3, z], r: [0, 0, 0] }; const ph = phase(t); if (ph.dropping && colOf(ph.k, idx) !== target(ph.k)) return null; return { p: [x, -0.3, z], r: [0, 0, 0] }; },
+    });
+  });
+  b.box([0, 6, -half - 5], [8, 4, 0.6], '#ffffff', { deco: 'sign', colorAt: (t) => t < 4 ? '#ffffff' : PAL[target(phase(t).k)] });
+  return finishMap(b, {
+    id: 'corcerta', name: 'Cor Certa', mode: 'survival', duration: 80, killY: -6,
+    desc: 'O telão mostra uma cor. Corra para um bloco dessa cor antes que os outros sumam!',
+    spawns: spawnRing(0, 0, 0, half * 0.7), arena: { type: 'rect', w: half * 2, d: half * 2 },
+    colorGame: { tiles, target, colOf, phase, PAL },
+  });
+}
+
+// Caça: ilhas flutuantes ligadas por pontes.
+function ilhas(seed) {
+  const r = rng(seed), b = new Builder(r), T = b.theme;
+  b.cyl([0, 1, 0], 6.5, 2, T.c, { arena: true });
+  const D = 14;
+  for (const [x, z] of [[D, 0], [-D, 0], [0, D], [0, -D]]) {
+    b.cyl([x, -0.5, z], 5.5, 1, T.a);
+    const a = Math.atan2(2, 4), horiz = x !== 0;
+    const mx = x / 2.0, mz = z / 2.0;
+    b.box([mx * 1.0, 0.5, mz * 1.0], horiz ? [5, 0.8, 3] : [3, 0.8, 5], T.b, { r: horiz ? [0, 0, -Math.sign(x) * a * 0.9] : [Math.sign(z) * a * 0.9, 0, 0] });
+  }
+  b.cyl([0, 2.8, 0], 0.6, 1.6, '#555a70');
+  b.sweeper(0, 2.45, 0, 10, rr(r, 0.5, 0.7), r() * 6, T.e, { knock: 4.5, th: 0.6 });
+  return finishMap(b, {
+    id: 'ilhas', name: 'Ilhas da Bandeira', mode: 'hunt', duration: 60, killY: -8,
+    desc: 'Bandeiras espalhadas pelas ilhas! Agarre quem tem uma para roubá-la. Cuidado com as bordas!',
+    spawns: [[D, 0], [-D, 0], [0, D], [0, -D]].flatMap(([x, z]) => [0, 1, 2, 3, 4, 5].map(i => [x + Math.cos(i * 1.05) * 3, 0.6, z + Math.sin(i * 1.05) * 3])), arena: { type: 'circle', r: 17 },
+  });
+}
+
 export const MAPS = {
   ladeira, penhasco, esteira, catracas,
   varredor: (s) => varredor(s), azulejos: (s) => azulejos(s), chuva,
   bandeira, pintura,
   torre, 'varredor-final': (s) => varredor(s, { final: true }), 'azulejos-final': (s) => azulejos(s, { final: true }),
+  morro: (s) => morro(s), 'morro-final': (s) => morro(s, { final: true }), portas, gangorra, paredao, corcerta, ilhas,
 };
 export const POOLS = {
-  race: ['ladeira', 'penhasco', 'esteira', 'catracas'],
-  survival: ['varredor', 'azulejos', 'chuva'],
-  hunt: ['bandeira'],
+  race: ['ladeira', 'penhasco', 'esteira', 'catracas', 'morro', 'portas', 'gangorra'],
+  survival: ['varredor', 'azulejos', 'chuva', 'paredao', 'corcerta'],
+  hunt: ['bandeira', 'ilhas'],
   team: ['pintura'],
-  final: ['torre', 'varredor-final', 'azulejos-final'],
+  final: ['torre', 'varredor-final', 'azulejos-final', 'morro-final'],
 };
 export function buildMap(id, seed) { return MAPS[id](seed); }

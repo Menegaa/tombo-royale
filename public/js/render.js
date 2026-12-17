@@ -1,7 +1,7 @@
 // Cena, céu, gosma e construção visual dos mapas.
 import * as THREE from 'three';
 import { makeCrown } from './character.js';
-import { TILE_DELAY } from '../shared/physics.js';
+import { TILE_DELAY, gooRise } from '../shared/physics.js';
 
 export function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -111,7 +111,7 @@ export class MapView {
   addObject(o) {
     if (o.zone) return;
     if (o.deco === 'arch') return this.addArch(o);
-    if (o.deco === 'crown') { const c = makeCrown(0.7); c.position.set(...o.p); this.group.add(c); this.crowns.push(c); return; }
+    if (o.deco === 'crown') { const c = makeCrown(0.7); c.position.set(...o.p); c.userData.baseY = o.p[1]; this.group.add(c); this.crowns.push(c); return; }
     let g;
     if (o.shape === 'sphere') g = new THREE.SphereGeometry(o.size[0] / 2, 28, 18);
     else if (o.shape === 'cyl') g = new THREE.CylinderGeometry(o.size[0] / 2, o.size[0] / 2, o.size[1], 40);
@@ -125,7 +125,8 @@ export class MapView {
     else if (o.bumper) { const t = stripeTex(col, '#ffffff', 4, false); m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, emissive: col, emissiveIntensity: 0.2 }); }
     else if (o.crumble) m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, transparent: true });
     else if (o.paint) m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.4 });
-    else m = new THREE.MeshStandardMaterial({ color: col, roughness: o.deco ? 0.6 : 0.55 });
+    else if (o.deco === 'sign') m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.3, emissive: col, emissiveIntensity: 0.5 });
+    else m = new THREE.MeshStandardMaterial({ color: col, roughness: o.deco && o.deco !== 'door' ? 0.6 : 0.55, transparent: o.deco === 'door' });
     const mesh = new THREE.Mesh(g, m);
     mesh.castShadow = !o.crumble || true; mesh.receiveShadow = true;
     mesh.position.set(...o.p); mesh.rotation.set(...o.r);
@@ -137,6 +138,8 @@ export class MapView {
     this.group.add(mesh);
     o.mesh = mesh;
     if (o.pose) this.dyn.push(o);
+    if (o.colorAt) (this.colored ||= []).push(o);
+    if (o.deco === 'door') (this.fakeDoors ||= []).push(o);
     if (o.crumble) this.tiles.push(o);
   }
   setPaint(id, color) {
@@ -183,9 +186,25 @@ export class MapView {
       }
     }
     for (const b of this.belts) b.t.offset.y = (b.t.offset.y + b.speed * dt) % 1;
-    for (const c of this.crowns) { c.rotation.y += dt * 1.5; c.position.y = 17.2 + Math.sin(t * 2) * 0.25; }
+    for (const c of this.crowns) { c.rotation.y += dt * 1.5; c.position.y = c.userData.baseY + Math.sin(t * 2) * 0.25; }
+    for (const o of this.colored || []) { const c = o.colorAt(t); if (c !== o.lastCol) { o.lastCol = c; o.mesh.material.color.set(c); if (o.deco === 'sign') o.mesh.material.emissive.set(c); } }
+    for (const o of this.fakeDoors || []) {
+      if (o.brokenAt == null) continue;
+      const d = (performance.now() - o.brokenAt) / 1000;
+      if (d > 0.7) { o.mesh.visible = false; continue; }
+      o.mesh.rotation.x = -d * 2.4; o.mesh.position.y = o.p[1] - d * 2.5; o.mesh.material.opacity = 1 - d / 0.7;
+    }
     this.gooTex.offset.x = (t * 0.01) % 1; this.gooTex.offset.y = (t * 0.006) % 1;
-    this.goo.position.y = this.map.killY + 4 + Math.sin(t * 0.8) * 0.15;
+    this.goo.position.y = this.map.killY + 4 + gooRise(this.map, t) + Math.sin(t * 0.8) * 0.15;
+  }
+  // Portas falsas se quebram quando alguém passa por elas.
+  touchDoors(points) {
+    let hit = false;
+    for (const o of this.fakeDoors || []) {
+      if (o.brokenAt != null) continue;
+      for (const q of points) if (Math.abs(q[0] - o.p[0]) < o.size[0] / 2 + 0.3 && Math.abs(q[2] - o.p[2]) < 1.0 && q[1] < 4) { o.brokenAt = performance.now(); hit = true; break; }
+    }
+    return hit;
   }
   dispose() {
     this.scene.remove(this.group);

@@ -84,3 +84,6 @@ select { font: inherit; border: 3px solid #d9c9ff; border-radius: 12px; padding:
 #ranking div.me { outline: 3px solid #ffe14d; }
 #ranking div b { color: #ffe14d; text-align: right; } #ranking div i { color: #7ee081; font-style: normal; text-align: right; }
 #ranking div:nth-child(1) span:first-child { color: #ffd23f; }
+
+.invite { width: 100%; margin-top: 10px; background: #ffd23f; color: #2a2238; }
+button:disabled { opacity: .45; cursor: not-allowed; }

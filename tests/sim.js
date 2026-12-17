@@ -1,6 +1,6 @@
 // Simula 20 bots em cada mapa e reporta resultados (node tests/sim.js [mapa])
 import { MAPS, buildMap } from '../shared/maps.js';
-import { World, newPlayer, stepPlayer, TILE_DELAY } from '../shared/physics.js';
+import { World, newPlayer, stepPlayer, TILE_DELAY, raceRespawn } from '../shared/physics.js';
 import { BotBrain } from '../shared/bots.js';
 
 const only = process.argv[2];
@@ -31,8 +31,7 @@ for (const id of Object.keys(MAPS)) {
         onFall: () => {
           b.falls++; if (process.env.DBG) (globalThis.FZ ||= {})[Math.round(b.pl.p[2] / 4) * 4 + (b.pl.state === "ragdoll" ? "r" : "")] = ((globalThis.FZ||{})[Math.round(b.pl.p[2] / 4) * 4 + (b.pl.state === "ragdoll" ? "r" : "")] || 0) + 1;
           if (map.mode === 'race' || map.finalType === 'race') {
-            const c = b.cp >= 0 ? map.cps[b.cp] : null;
-            const s = c ? [c[0], c[1], c[2]] : map.spawns[b.id];
+            const s = raceRespawn(map, b.cp, t, map.spawns[b.id]);
             b.pl = newPlayer(s); b.brain.reset();
           } else if (map.mode === 'hunt' || map.mode === 'team') { b.pl = newPlayer(map.spawns[b.id]); }
           else { b.out = true; b.outT = t; }

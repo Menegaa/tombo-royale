@@ -4,7 +4,7 @@ import { createRenderer, MapView } from './render.js';
 import { makeCharacter, animate, HATS, EYES } from './character.js';
 import { initAudio, sfx, startMusic, toggleMusic } from './audio.js';
 import { buildMap } from '../shared/maps.js';
-import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, mod, applyShove, applyDrag } from '../shared/physics.js';
+import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, mod, applyShove, applyDrag, raceRespawn, killYAt } from '../shared/physics.js';
 import { BotBrain } from '../shared/bots.js';
 
 const $ = (id) => document.getElementById(id);
@@ -113,14 +113,24 @@ async function connect(join) {
   ws.onclose = () => { clearInterval(pingTimer); ws = null; if (screen !== 'menu') { endGame(); showScreen('menu'); $('menuErr').textContent = 'Conexão perdida com o servidor.'; } };
 }
 function joinMsg(extra) { return { t: 'join', name: prof.name || 'Gominho', color: prof.color, color2: prof.color2, hat: prof.hat, eyes: prof.eyes, ...extra }; }
-$('btnPlay').onclick = () => { initAudio(); $('menuErr').textContent = ''; connect(joinMsg({})); };
+const playClick = () => { initAudio(); $('menuErr').textContent = ''; connect(joinMsg({})); };
+$('btnPlay').onclick = playClick;
 $('btnCreate').onclick = () => { initAudio(); $('menuErr').textContent = ''; connect(joinMsg({ create: true })); };
 $('btnJoin').onclick = () => { initAudio(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('menuErr').textContent = 'Digite um código de 4 letras.'; return; } connect(joinMsg({ code: c })); };
 $('btnStart').onclick = () => { send({ t: 'start' }); sfx.click(); };
-$('btnLeave').onclick = () => { send({ t: 'leave' }); showScreen('menu'); };
-const sendCfg = () => send({ t: 'cfg', fillBots: $('fillBots').checked, scoring: $('scoring').value, rounds: +$('rounds').value });
-$('fillBots').onchange = sendCfg; $('scoring').onchange = sendCfg; $('rounds').onchange = sendCfg;
-$('btnQuit').onclick = () => { send({ t: 'leave' }); endGame(); showScreen('menu'); };
+$('btnLeave').onclick = () => { send({ t: 'leave' }); showScreen('menu'); clearInvite(); };
+const clearInvite = () => { if (!SOLO && /sala=/.test(location.search)) history.replaceState(null, '', location.pathname); };
+$('btnInvite').onclick = async () => {
+  const url = location.origin + location.pathname + '?sala=' + lobby.code;
+  const btn = $('btnInvite'), old = '🔗 Copiar link de convite';
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Tombo Royale', text: 'Bora jogar Tombo Royale! Sala ' + lobby.code, url });
+    else { await navigator.clipboard.writeText(url); btn.textContent = '✔ Link copiado!'; setTimeout(() => btn.textContent = old, 2000); }
+  } catch { prompt('Copie o link:', url); }
+};
+const sendCfg = () => send({ t: 'cfg', bots: +$('bots').value, scoring: $('scoring').value, rounds: +$('rounds').value });
+$('bots').onchange = sendCfg; $('scoring').onchange = sendCfg; $('rounds').onchange = sendCfg;
+$('btnQuit').onclick = () => { send({ t: 'leave' }); endGame(); showScreen('menu'); clearInvite(); };
 
 function showScreen(s) {
   screen = s;
@@ -142,7 +152,7 @@ function handle(m) {
       if (rtt <= bestRtt * 1.2) { bestRtt = Math.min(bestRtt, rtt); offset = m.s + rtt / 2 - Date.now(); }
       break;
     }
-    case 'err': $('menuErr').textContent = m.msg; showScreen('menu'); break;
+    case 'err': $('menuErr').textContent = m.msg; showScreen('menu'); if (inviteCode) { clearInvite(); $('btnPlay').textContent = 'JOGAR'; $('btnPlay').onclick = playClick; } break;
     case 'lobby': lobby = m; if (m.state === 'waiting') { endGame(); showScreen('lobby'); renderLobby(); } break;
     case 'match': matchPlayers = new Map(m.players.map(p => [p.id, p])); break;
     case 'round': startRound(m); break;
@@ -164,19 +174,24 @@ function handle(m) {
 let lobbyTimerInt = null;
 function renderLobby() {
   const m = lobby;
+  startMusic('menu', 'menu');
   $('roomCode').textContent = m.code;
   $('roomKind').textContent = m.isPublic ? '(pública)' : '(privada)';
   $('lobbyCount').textContent = `${m.players.length} / ${m.max} jogadores`;
   $('lobbyList').innerHTML = m.players.map(p => `<li><i style="background:${p.color}"></i>${esc(p.name)}${p.id === m.host ? ' 👑' : ''}${p.id === myId ? ' (você)' : ''}</li>`).join('');
   const host = m.host === myId;
   $('btnStart').classList.toggle('hidden', !host);
-  $('fillBots').checked = m.fillBots; $('fillBots').disabled = !host;
+  const alone = m.players.length < 2 && m.bots === 0;
+  $('btnStart').disabled = alone;
+  $('bots').value = String(m.bots); $('bots').disabled = !host;
+  $('btnInvite').classList.toggle('hidden', SOLO);
+  if (!SOLO) history.replaceState(null, '', '?sala=' + m.code);
   $('scoring').value = m.scoring; $('scoring').disabled = !host;
   $('rounds').value = String(m.rounds); $('rounds').disabled = !host;
   $('roundsWrap').classList.toggle('hidden', m.scoring !== 'points');
   const end = m.countdown != null ? Date.now() + m.countdown : null;
   clearInterval(lobbyTimerInt);
-  const upd = () => { $('lobbyTimer').textContent = end ? `Partida começa em ${Math.max(0, Math.ceil((end - Date.now()) / 1000))}s` : (host ? 'Clique em "Começar agora" quando todos entrarem' : 'Aguardando o anfitrião começar…'); };
+  const upd = () => { $('lobbyTimer').textContent = end ? `Partida começa em ${Math.max(0, Math.ceil((end - Date.now()) / 1000))}s` : (alone ? 'Sem bots: espere mais alguém entrar pelo link' : host ? 'Clique em "Começar agora" quando todos entrarem' : 'Aguardando o anfitrião começar…'); };
   upd(); lobbyTimerInt = setInterval(upd, 250);
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -240,7 +255,7 @@ function startRound(m) {
   $('feed').innerHTML = '';
   if (!inRound) setSpectate(true);
   else $('spectate').classList.add('hidden');
-  startMusic();
+  startMusic(map.id, map.mode);
 }
 function goalText(g) {
   const q = g.m.quota, n = g.m.ids.length;
@@ -441,6 +456,7 @@ function nextSpectate(d) {
 function simStep(t, dt) {
   const g = G, pl = g.pl;
   g.world.update(t, dt);
+  if (g.view.fakeDoors) { const pts = [g.pl.p]; for (const a of g.av.values()) if (a.obj.visible) pts.push([a.obj.position.x, a.obj.position.y + 0.5, a.obj.position.z]); if (g.view.touchDoors(pts)) sfx.hit(); }
   if (!g.alive || t < 0 || g.ended) return;
   if (g.downUntil) {
     if (performance.now() < g.downUntil) return;
@@ -470,12 +486,12 @@ function simStep(t, dt) {
     shoveQ = false;
     if (shoveCd <= 0 && pl.state === 'normal') {
       shoveCd = 1.2; pl.shoveT = 0.3;
-      let best = null, bd = 2.0;
+      let best = null, bd = 2.8;
       const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw);
       for (const [id, a] of g.av) {
         if (id === myId || !a.alive || !a.obj.visible) continue;
         const dx = a.obj.position.x - pl.p[0], dz = a.obj.position.z - pl.p[2], d = Math.hypot(dx, dz);
-        if (d < bd && Math.abs(a.obj.position.y + 0.5 - pl.p[1]) < 1.2 && (dx * fx + dz * fz) / (d || 1) > 0.3) { bd = d; best = id; }
+        if (d < bd && Math.abs(a.obj.position.y + 0.5 - pl.p[1]) < 1.6 && (d < 1.3 || (dx * fx + dz * fz) / (d || 1) > -0.1)) { bd = d; best = id; }
       }
       if (best != null) send({ t: 'shove', id: best });
     }
@@ -513,8 +529,7 @@ function respawnOrDie() {
   const g = G, map = g.map;
   if (g.brain) g.brain.reset();
   if (g.race) {
-    const c = g.pl.cp >= 0 ? map.cps[g.pl.cp] : null;
-    const sp = c ? [c[0] + (Math.random() - 0.5) * c[3], c[1], c[2] + (Math.random() - 0.5) * c[4]] : map.spawns[g.m.spawns[myId]];
+    const sp = raceRespawn(map, g.pl.cp, g.world.t, map.spawns[g.m.spawns[myId]]);
     const cp = g.pl.cp; g.pl = newPlayer(sp, 0); g.pl.cp = cp; g.camYaw = Math.PI;
     center('Ops!', 'small', 700); sfx.elim();
   } else if (g.mode === 'hunt' || g.mode === 'team') {
@@ -597,7 +612,7 @@ function updateGame(dt) {
     const b = g.specId != null ? g.av.get(g.specId) : null;
     target = b ? tmpV.set(b.obj.position.x, b.obj.position.y + 1.4, b.obj.position.z) : tmpV.copy(g.camTarget);
   }
-  target.y = Math.max(target.y, g.map.killY + 6);
+  target.y = Math.max(target.y, killYAt(g.map, g.world.t) + 6);
   g.camTarget.lerp(target, Math.min(1, dt * 10));
   const cp = Math.cos(g.camPitch);
   camera.position.set(g.camTarget.x + Math.sin(g.camYaw) * cp * g.camDist, g.camTarget.y + Math.sin(g.camPitch) * g.camDist + 1.2, g.camTarget.z + Math.cos(g.camYaw) * cp * g.camDist);
@@ -644,6 +659,13 @@ function frame(now) {
   else updatePreview(dt, now / 1000);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
+}
+// Convite por link: ?sala=ABCD já preenche o código e troca o botão principal.
+const inviteCode = !SOLO && (new URLSearchParams(location.search).get('sala') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+if (inviteCode && inviteCode.length === 4) {
+  $('code').value = inviteCode;
+  $('btnPlay').textContent = 'ENTRAR NA SALA ' + inviteCode;
+  $('btnPlay').onclick = () => { initAudio(); $('menuErr').textContent = ''; connect(joinMsg({ code: inviteCode })); };
 }
 if (SOLO) {
   document.querySelector('.row2').classList.add('hidden');

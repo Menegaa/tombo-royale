@@ -67,6 +67,10 @@ export class BotBrain {
           else if (bd < 3.5 && r() < 0.02 * this.skill) inp.dive = true;
         }
       } else dir = this.wander(pl, world);
+    } else if (map.waves) {
+      dir = this.dodgeWalls(pl, world, t);
+    } else if (map.colorGame) {
+      dir = this.seekColor(pl, world, t);
     } else {
       dir = this.wander(pl, world);
     }
@@ -143,6 +147,40 @@ export class BotBrain {
     return inp;
   }
 
+  // Paredão: alinha com o buraco do próximo paredão.
+  dodgeWalls(pl, world, t) {
+    const map = world.map, p = pl.p, H = map.waveH;
+    let best = null, bt = 1e9;
+    for (const w of map.waves) {
+      if (t < w.t0 - 1) continue;
+      const pos = w.dir * (-(H + 3) + w.speed * (t - w.t0)), c = w.axis === 'z' ? p[2] : p[0];
+      const ahead = w.dir * (c - pos); if (ahead < -0.6) continue;
+      const tt = ahead / w.speed; if (tt < bt) { bt = tt; best = w; }
+    }
+    if (!best || bt > 0.6 + this.skill * 2.2) return this.wander(pl, world);
+    const lat = best.axis === 'z' ? p[0] : p[2], along = best.axis === 'z' ? p[2] : p[0];
+    let g = best.gaps[0]; for (const q of best.gaps) if (Math.abs(q - lat) < Math.abs(g - lat)) g = q;
+    g += this.off * (1.3 - this.skill) * 2.2;
+    // Às vezes o bot se confunde e vai para o lugar errado.
+    this.waveErr ||= new Map();
+    if (!this.waveErr.has(best.t0)) this.waveErr.set(best.t0, this.r() < 0.3 * (1.25 - this.skill) ? (this.r() - 0.5) * 16 : null);
+    if (this.waveErr.get(best.t0) != null) g = this.waveErr.get(best.t0);
+    const dl = g - lat, da = -along * 0.15;
+    if (Math.abs(dl) < 0.35) return Math.abs(along) > 6 ? norm(best.axis === 'z' ? 0 : da, best.axis === 'z' ? da : 0) : null;
+    return best.axis === 'z' ? norm(dl, da) : norm(da, dl);
+  }
+  // Cor Certa: corre para o bloco mais perto com a cor do telão.
+  seekColor(pl, world, t) {
+    const cg = world.map.colorGame, p = pl.p, ph = cg.phase(t);
+    if (t < 4 || ph.u < (1 - this.skill) * 2.5) return this.wander(pl, world);
+    this.colErr ||= new Map();
+    if (!this.colErr.has(ph.k)) this.colErr.set(ph.k, this.r() < 0.22 * (1.25 - this.skill) ? Math.floor(this.r() * cg.PAL.length) : null);
+    const want = this.colErr.get(ph.k) ?? cg.target(ph.k);
+    let best = null, bd = 1e9;
+    cg.tiles.forEach(([x, z], i) => { if (cg.colOf(ph.k, i) !== want) return; const d = Math.hypot(x - p[0], z - p[2]); if (d < bd) { bd = d; best = [x, z]; } });
+    if (!best || bd < 0.5) return null;
+    return norm(best[0] - p[0], best[1] - p[2]);
+  }
   wander(pl, world) {
     const map = world.map, p = pl.p, r = this.r, a = map.arena;
     this.retarget -= 1 / 20;

@@ -76,6 +76,19 @@ export function pointInside(o, w) {
   return Math.abs(l[0]) < s[0] / 2 && Math.abs(l[1]) < s[1] / 2 && Math.abs(l[2]) < s[2] / 2;
 }
 
+// Altura de morte. Mapas com gosma subindo (killRise) matam quem fica abaixo da superfície da gosma.
+export function gooRise(map, t) {
+  const k = map.killRise; if (!k) return 0;
+  return Math.min(k.max, Math.max(0, t - k.from) * k.rate);
+}
+export function killYAt(map, t) { return map.killRise ? map.killY + 4 + gooRise(map, t) - 0.6 : map.killY; }
+// Ponto de renascimento na corrida: checkpoint atual, ou o primeiro acima da gosma.
+export function raceRespawn(map, cp, t, spawn) {
+  const kill = killYAt(map, t) + 1.5;
+  let c = cp >= 0 ? map.cps[cp] : null;
+  if (map.killRise && (c ? c[1] : spawn[1]) < kill) c = map.cps.find(q => q[1] > kill) || map.cps[map.cps.length - 1];
+  return c ? [c[0] + (Math.random() - 0.5) * c[3], c[1], c[2] + (Math.random() - 0.5) * c[4]] : spawn;
+}
 export class World {
   constructor(map) {
     this.map = map;
@@ -292,14 +305,14 @@ export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
   for (const z of world.zones) {
     if (z.on && pointInside(z, p)) cb.onZone && cb.onZone(z);
   }
-  if (p[1] < world.map.killY) cb.onFall && cb.onFall();
+  if (p[1] < killYAt(world.map, world.t)) cb.onFall && cb.onFall();
 }
 
 // Código de animação: 0 chão, 1 ar, 2 mergulho, 3 tombo, 4 agarrando
 // Empurrão recebido: tranco na direção (dx,dz) e tombo curto.
 export function applyShove(pl, dx, dz) {
   const l = Math.hypot(dx, dz) || 1;
-  pl.v[0] += dx / l * 9; pl.v[2] += dz / l * 9; pl.v[1] = Math.max(pl.v[1], 4.5);
+  pl.v[0] += dx / l * 11; pl.v[2] += dz / l * 11; pl.v[1] = Math.max(pl.v[1], 5);
   pl.state = 'ragdoll'; pl.stT = 0.45; pl.grounded = false; pl.gv = [0, 0, 0];
 }
 // Quem está agarrado é arrastado na direção de quem agarra.
