@@ -6,6 +6,7 @@ import { initAudio, sfx, startMusic, toggleMusic } from './audio.js';
 import { buildMap } from '../shared/maps.js';
 import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, mod, applyShove, applyDrag, raceRespawn, killYAt } from '../shared/physics.js';
 import { BotBrain } from '../shared/bots.js';
+import { decodeSnap } from '../shared/net.js';
 
 const $ = (id) => document.getElementById(id);
 const { scene, camera, sun, renderer } = createRenderer($('game'));
@@ -89,7 +90,7 @@ let soloRoom = null;
 class LocalSocket {
   constructor(R) {
     this.readyState = 1; this.R = R;
-    const pipe = { readyState: 1, send: (d) => queueMicrotask(() => this.onmessage && this.onmessage({ data: d })) };
+    const pipe = { readyState: 1, bufferedAmount: 0, send: (d) => queueMicrotask(() => this.onmessage && this.onmessage({ data: d })) };
     this.c = R.connect(pipe);
     setTimeout(() => this.onopen && this.onopen());
   }
@@ -103,15 +104,15 @@ async function connect(join) {
     soloRoom ||= await import('../shared/room.js');
     soloRoom.configure({ lobbyWait: 4000 });
     ws = new LocalSocket(soloRoom);
-  } else ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  } else { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); ws.binaryType = 'arraybuffer'; }
   ws.onopen = () => {
     send(join); bestRtt = 1e9;
     clearInterval(pingTimer);
     const ping = () => send({ t: 'ping', c: Date.now() });
-    ping(); pingTimer = setInterval(ping, 2000);
+    ping(); pingTimer = setInterval(() => { bestRtt *= 1.1; ping(); }, 1000);
     for (let i = 1; i < 5; i++) setTimeout(ping, i * 150);
   };
-  ws.onmessage = (e) => handle(JSON.parse(e.data));
+  ws.onmessage = (e) => handle(typeof e.data === 'string' ? JSON.parse(e.data) : decodeSnap(e.data));
   ws.onclose = () => { clearInterval(pingTimer); ws = null; if (screen !== 'menu') { endGame(); showScreen('menu'); $('menuErr').textContent = 'Conexão perdida com o servidor.'; } };
 }
 function joinMsg(extra) { return { t: 'join', name: prof.name || 'Gominho', color: prof.color, color2: prof.color2, hat: prof.hat, eyes: prof.eyes, ...extra }; }
@@ -280,7 +281,15 @@ function goalText(g) {
   return g.map.finalType === 'race' ? 'O primeiro a pegar a coroa vence!' : 'O último de pé vence!';
 }
 
+// Atraso de interpolação adaptativo: mede com que atraso (e variação) os snapshots chegam
+// e mostra os outros jogadores só o suficiente no passado para ter sempre dados entre dois pontos.
+const net = { lag: 60, jit: 10, delay: 90 };
 function onSnapshot(m) {
+  const lag = serverNow() - m.st;
+  const dev = Math.abs(lag - net.lag);
+  net.lag += (lag - net.lag) * (lag > net.lag ? 0.1 : 0.02); // sobe mais rápido do que desce
+  net.jit += (dev - net.jit) * 0.1;
+  net.delay = Math.max(30, Math.min(300, net.lag + net.jit * 0.5)); // a previsão cobre o resto
   for (const [id, x, y, z, yaw, a, f] of m.pl) {
     const av = G.av.get(id);
     if (!av) continue;
@@ -569,14 +578,15 @@ function updateGame(dt) {
   g.lastT = simT;
   if (Math.abs(simT - t) > 0.3) g.lastT = t;
   jumpQ = Math.max(0, jumpQ - dt);
-  // Enviar estado
-  if (g.alive && sn - g.lastSend > 50) {
-    g.lastSend = sn;
+  // Enviar estado: 30 Hz, e na hora quando a ação muda (pulo, mergulho, empurrão...)
+  const ac = animCode(g.pl);
+  if (g.alive && (sn - g.lastSend > 33 || (ac !== g.lastA && sn - g.lastSend > 12))) {
+    g.lastSend = sn; g.lastA = ac;
     const p = g.pl.p;
-    send({ t: 'st', p: [+p[0].toFixed(2), +p[1].toFixed(2), +p[2].toFixed(2)], y: +g.pl.yaw.toFixed(2), a: animCode(g.pl) });
+    send({ t: 'st', p: [+p[0].toFixed(2), +p[1].toFixed(2), +p[2].toFixed(2)], y: +g.pl.yaw.toFixed(2), a: ac });
   }
   // Avatares
-  const rt = sn - 110;
+  const rt = sn - net.delay;
   for (const [id, a] of g.av) {
     const o = a.obj;
     if (id === myId) {
@@ -596,10 +606,16 @@ function updateGame(dt) {
     while (i > 0 && s[i - 1].t > rt) i--;
     const s1 = s[i], s0 = s[i - 1] || s1;
     let k = s1.t === s0.t ? 1 : (rt - s0.t) / (s1.t - s0.t);
-    k = Math.max(0, Math.min(1.2, k));
-    const px = s0.p[0] + (s1.p[0] - s0.p[0]) * k, py = s0.p[1] + (s1.p[1] - s0.p[1]) * k, pz = s0.p[2] + (s1.p[2] - s0.p[2]) * k;
+    // Sem dados novos ainda: continua o movimento (até 150 ms) em vez de congelar
+    if (k > 1 && s1.t > s0.t) k = Math.min(k, 1 + 150 / (s1.t - s0.t));
+    k = Math.max(0, k);
+    let px = s0.p[0] + (s1.p[0] - s0.p[0]) * k, py = s0.p[1] + (s1.p[1] - s0.p[1]) * k, pz = s0.p[2] + (s1.p[2] - s0.p[2]) * k;
+    if (k > 1) py = Math.max(py, Math.min(s0.p[1], s1.p[1]) - 1); // não "afunda" o boneco ao prever queda
     const prev = tmpV.copy(o.position);
-    o.position.set(px, py - 0.5, pz);
+    // Correção suave quando a previsão errou um pouco; teleporte se o erro for grande (respawn)
+    const ex = px - prev.x, ey = py - 0.5 - prev.y, ez = pz - prev.z;
+    if (a.init && ex * ex + ey * ey + ez * ez < 9) { const f = Math.min(1, dt * 30); o.position.set(prev.x + ex * f, prev.y + ey * f, prev.z + ez * f); }
+    else { o.position.set(px, py - 0.5, pz); a.init = true; }
     const sp = Math.hypot(o.position.x - prev.x, o.position.z - prev.z) / Math.max(dt, 1e-3);
     a.speed += (Math.min(sp, 12) - a.speed) * Math.min(1, dt * 8);
     let dy = mod(s1.yaw - o.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
@@ -688,4 +704,4 @@ showScreen('menu');
 requestAnimationFrame(frame);
 
 // Exposto para testes automatizados
-window.__tombo = { get G() { return G; }, get screen() { return screen; }, get myId() { return myId; }, keys, send, evlog, set autopilot(v) { autopilot = v; } };
+window.__tombo = { get G() { return G; }, get net() { return typeof net !== "undefined" ? net : null; }, get screen() { return screen; }, get myId() { return myId; }, keys, send, evlog, set autopilot(v) { autopilot = v; } };

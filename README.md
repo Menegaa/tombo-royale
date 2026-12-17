@@ -50,8 +50,9 @@ WASD/setas mover · Espaço pular · E ou botão direito mergulhar · Shift/Q ag
 
 - `shared/` roda igual no cliente e no servidor: física (`physics.js`), mapas (`maps.js`), IA dos bots (`bots.js`).
 - `shared/room.js`: salas, rodadas e regras; usado pelo servidor e pelo modo solo.
-- `server/index.js`: HTTP estático + WebSocket. O servidor manda nas regras (classificação, eliminação, azulejos, bandeiras, pintura, agarrão) e simula os bots; envia snapshots a 20 Hz.
-- `public/`: Three.js. Cada cliente simula o próprio personagem (resposta imediata) e interpola os outros.
+- `server/index.js`: HTTP estático + WebSocket. O servidor manda nas regras (classificação, eliminação, azulejos, bandeiras, pintura, agarrão) e simula os bots; envia snapshots binários a 30 Hz (`shared/net.js`, ~19 bytes por jogador). Quem está com a conexão engasgada pula snapshots velhos em vez de acumular fila.
+- `public/`: Three.js. Cada cliente simula o próprio personagem (resposta imediata), envia o estado a 30 Hz (e na hora em que pula/mergulha/empurra) e interpola os outros com atraso adaptativo: mede o atraso e a variação da conexão e fica só o necessário no passado; se um pacote atrasa, prevê o movimento por até 150 ms e corrige suave.
+- Latência: escolha a região do servidor mais perto dos jogadores. Do Brasil, no Render, a melhor é a da costa leste dos EUA (Virginia ou Ohio).
 - Sincronização: os obstáculos são funções determinísticas do tempo do servidor, então todos os clientes veem a mesma coisa sem trafegar dados de obstáculos.
 
 Limitação conhecida: o movimento é decidido pelo cliente (o servidor só faz checagens básicas, como distância da chegada), então não há proteção forte contra trapaça.

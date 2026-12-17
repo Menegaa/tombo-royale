@@ -2,9 +2,10 @@
 import { buildMap, POOLS } from './maps.js';
 import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, applyShove, applyDrag, raceRespawn } from './physics.js';
 import { BotBrain, botName } from './bots.js';
+import { encodeSnap } from './net.js';
 
 const MAX_PLAYERS = 20;
-const TICK = 50; // 20 Hz
+const TICK = 33; // ~30 Hz: snapshots mais frequentes = menos atraso entre jogadores
 const INTRO_MS = 6000; // apresentação + contagem
 const CFG = { lobbyWait: 20000, forceMap: null, forceMode: null };
 export function configure(o) { Object.assign(CFG, o); }
@@ -31,6 +32,8 @@ export class Room {
   }
   humans() { return [...this.members.values()].filter(c => !c.bot); }
   broadcast(msg) { const s = JSON.stringify(msg); for (const c of this.members.values()) if (c.ws && c.ws.readyState === 1) c.ws.send(s); }
+  // Snapshot binário; quem está com a fila de saída cheia pula este (dado velho só atrasa o próximo).
+  broadcastBin(buf) { for (const c of this.members.values()) if (c.ws && c.ws.readyState === 1 && !(c.ws.bufferedAmount > 32768)) c.ws.send(buf); }
   lobbyInfo() {
     const host = this.humans()[0];
     return { t: 'lobby', code: this.code, isPublic: this.isPublic, state: this.state, players: [...this.members.values()].filter(c => !c.bot).map(info), countdown: this.countdown ? Math.max(0, this.countdown - now()) : null, bots: this.botsTo, scoring: this.scoring, rounds: this.roundsCfg, host: host && host.id, max: MAX_PLAYERS };
@@ -389,14 +392,14 @@ export class Room {
       }
       if (tn - r.ztLast > 500) { r.ztLast = tn; this.broadcast({ t: 'zt', z: [...r.zoneT].map(([id, s]) => [id, +s.toFixed(1)]) }); }
     }
-    // Snapshot
+    // Snapshot (binário: ~19 bytes por jogador em vez de ~45 em JSON)
     const pl = [];
     for (const id of r.alive) {
       const c = this.members.get(id);
       if (!c || !c.p || (r.down.get(id) || 0) > tn) continue;
-      pl.push([id, +c.p[0].toFixed(2), +c.p[1].toFixed(2), +c.p[2].toFixed(2), +(c.yaw || 0).toFixed(2), c.a || 0, (c.grabbedBy != null ? 1 : 0) | (r.flags.has(id) ? 2 : 0)]);
+      pl.push(c);
     }
-    this.broadcast({ t: 's', st: tn, pl });
+    this.broadcastBin(encodeSnap(tn, pl, r));
     // Fim por tempo
     if (tn >= r.endAt) this.endRound();
     else if ((r.mode === 'hunt' || r.mode === 'team' || r.mode === 'zone') && r.alive.size === 0) this.endRound();
