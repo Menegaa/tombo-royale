@@ -28,13 +28,13 @@ export function makeCharacter({ color = '#ff5d8f', color2 = '#4dd4ff', hat = 0, 
   const main = mat(color), sec = mat(color2), dark = mat('#2a2238'), white = mat('#ffffff');
 
   const b = mesh(geo.body, main, 1, 1.08, 0.95); body.add(b);
-  const belly = mesh(geo.ball, sec, 0.36, 0.34, 0.16); belly.position.set(0, -0.12, 0.44); body.add(belly);
+  const belly = mesh(geo.ball, sec, 0.3, 0.2, 0.1); belly.position.set(0, -0.32, 0.38); body.add(belly);
   // Olhos
-  const face = new THREE.Group(); face.position.set(0, 0.14, 0.42); body.add(face);
+  const face = new THREE.Group(); face.position.set(0, 0.14, 0.46); body.add(face);
   if (eyes === 1) {
     const e = mesh(geo.ball, white, 0.21, 0.21, 0.1); face.add(e);
     const pu = mesh(geo.ball, dark, 0.1, 0.1, 0.06); pu.position.z = 0.08; face.add(pu);
-    const ring = mesh(geo.torus, sec, 0.22, 0.22, 0.4); ring.position.z = 0.03; face.add(ring);
+    const lid = mesh(geo.ball, main, 0.22, 0.1, 0.11); lid.position.set(0, 0.17, 0.01); face.add(lid);
   } else {
     for (const sx of [-1, 1]) {
       const e = mesh(geo.ball, white, 0.15, 0.17, 0.09); e.position.x = sx * 0.17; face.add(e);
@@ -42,8 +42,8 @@ export function makeCharacter({ color = '#ff5d8f', color2 = '#4dd4ff', hat = 0, 
       if (eyes === 2) { const lid = mesh(geo.ball, main, 0.16, 0.09, 0.1); lid.position.set(sx * 0.17, 0.08, 0.01); face.add(lid); }
     }
   }
-  const mouth = mesh(geo.torus, dark, 0.07, 0.05, 0.05); mouth.position.set(0, -0.08, 0.5); mouth.rotation.z = Math.PI; body.add(mouth);
-  for (const sx of [-1, 1]) { const ch = mesh(geo.ball, mat('#ff9fb8'), 0.06, 0.04, 0.02); ch.position.set(sx * 0.3, -0.02, 0.46); body.add(ch); }
+  const mouth = mesh(geo.torus, dark, 0.07, 0.05, 0.05); mouth.position.set(0, -0.1, 0.51); mouth.rotation.z = Math.PI; body.add(mouth);
+  for (const sx of [-1, 1]) { const ch = mesh(geo.ball, mat('#ff9fb8'), 0.06, 0.04, 0.02); ch.position.set(sx * 0.3, -0.04, 0.44); body.add(ch); }
   // Antena
   const ant = new THREE.Group(); ant.position.set(0, 0.55, -0.05); body.add(ant);
   const stem = mesh(geo.cyl, dark, 0.025, 0.32, 0.025); stem.position.y = 0.16; ant.add(stem);
