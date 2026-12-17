@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createRenderer, MapView } from './render.js';
 import { makeCharacter, animate, HATS, EYES } from './character.js';
 import { initAudio, sfx, startMusic, toggleMusic } from './audio.js';
-import { buildMap } from '../shared/maps.js';
+import { buildMap, POOLS } from '../shared/maps.js';
 import { World, newPlayer, stepPlayer, animCode, TILE_DELAY, mod, applyShove, applyDrag, raceRespawn, killYAt } from '../shared/physics.js';
 import { BotBrain } from '../shared/bots.js';
 import { decodeSnap } from '../shared/net.js';
@@ -143,6 +143,7 @@ function showScreen(s) {
   $('btnQuit').classList.toggle('hidden', s !== 'game');
   $('touch').classList.toggle('hidden', !(s === 'game' && isTouch));
   if (s !== 'game') { for (const id of ['intro', 'results', 'winner', 'center']) $(id).classList.add('hidden'); }
+  if (s !== 'game') stopRoulette();
   previewGroup.visible = s !== 'game';
   if (s !== 'game' && document.pointerLockElement) document.exitPointerLock();
 }
@@ -201,6 +202,61 @@ function renderLobby() {
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const nameOf = (id) => (matchPlayers.get(id) || {}).name || '???';
 
+// ---------------------------------------------------------------- Roleta de mapas
+const MODE_ICON = { race: '🏁', survival: '💥', hunt: '🚩', zone: '🎯', team: '🎨', final: '👑' };
+const mapMeta = new Map(); // id -> { name, mode } (construído uma vez, sob demanda)
+function metaOf(id) {
+  if (!mapMeta.has(id)) { const mp = buildMap(id, 1); mapMeta.set(id, { name: mp.name, mode: mp.mode }); }
+  return mapMeta.get(id);
+}
+let roulette = null;
+function stopRoulette() {
+  if (roulette) { cancelAnimationFrame(roulette.raf); clearTimeout(roulette.done); roulette = null; }
+  $('roulette').classList.add('hidden');
+}
+function spinCard(meta) {
+  const d = document.createElement('div'); d.className = 'rcard';
+  d.style.background = `linear-gradient(160deg, ${MODE_COLOR[meta.mode]}, #3a1f6b)`;
+  d.innerHTML = `<div class="ricon">${MODE_ICON[meta.mode]}</div><div class="rname">${esc(meta.name)}</div><div class="rmode" style="background:${MODE_COLOR[meta.mode]}">${MODE_LABEL[meta.mode]}</div>`;
+  return d;
+}
+// Faixa de cartas que gira e desacelera até parar no mapa sorteado (ms = tempo até a apresentação).
+function spinRoulette(map, ms, onDone) {
+  stopRoulette();
+  const final = map.mode === 'final';
+  const ids = final ? POOLS.final : Object.entries(POOLS).filter(([k]) => k !== 'final').flatMap(([, v]) => v);
+  const others = ids.filter(id => metaOf(id).name !== map.name);
+  const N = 30, target = N - 4, strip = $('rouletteStrip');
+  strip.innerHTML = ''; strip.style.transform = '';
+  const cards = [];
+  let prev = null;
+  for (let i = 0; i < N; i++) {
+    let c;
+    if (i === target) c = spinCard({ name: map.name, mode: map.mode });
+    else { let id; do { id = others[Math.floor(Math.random() * others.length)]; } while (others.length > 1 && id === prev); prev = id; c = spinCard(metaOf(id)); }
+    strip.appendChild(c); cards.push(c);
+  }
+  $('roulette').classList.remove('hidden');
+  const t0 = performance.now(), spin = Math.max(400, ms - 1100), hold = ms - spin;
+  const step = cards[1].offsetLeft - cards[0].offsetLeft, w = cards[0].offsetWidth;
+  const endX = window.innerWidth / 2 - (cards[target].offsetLeft + w / 2);
+  const startX = endX + target * step; // começa com a 1ª carta no centro
+  let lastIdx = -1;
+  const st = roulette = { raf: 0, done: 0 };
+  const frame = (tn) => {
+    if (roulette !== st) return;
+    const k = Math.min(1, (tn - t0) / spin), e = 1 - Math.pow(1 - k, 3);
+    const x = startX + (endX - startX) * e;
+    strip.style.transform = `translateX(${x}px)`;
+    const idx = Math.floor((window.innerWidth / 2 - x) / step);
+    if (idx !== lastIdx) { if (lastIdx >= 0) sfx.click(); lastIdx = idx; }
+    if (k < 1) st.raf = requestAnimationFrame(frame);
+    else { cards[target].classList.add('win'); sfx.flag(); }
+  };
+  st.raf = requestAnimationFrame(frame);
+  st.done = setTimeout(() => { if (roulette === st) { stopRoulette(); onDone(); } }, spin + hold);
+}
+
 // ---------------------------------------------------------------- Rodada
 function endGame() {
   if (!G) return;
@@ -254,7 +310,10 @@ function startRound(m) {
   $('introName').textContent = map.name;
   $('introDesc').textContent = map.desc;
   $('introGoal').textContent = goalText(G);
-  $('intro').classList.toggle('hidden', serverNow() > m.startAt - 3200);
+  const spinLeft = m.spinEnd ? m.spinEnd - serverNow() : 0;
+  $('intro').classList.add('hidden');
+  if (spinLeft > 600) spinRoulette(map, spinLeft, () => { if (G && G.m === m && serverNow() < m.startAt - 3200) $('intro').classList.remove('hidden'); });
+  else { stopRoulette(); $('intro').classList.toggle('hidden', serverNow() > m.startAt - 3200); }
   $('results').classList.add('hidden'); $('winner').classList.add('hidden');
   $('feed').innerHTML = '';
   if (!inRound) setSpectate(true);
