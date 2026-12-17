@@ -58,6 +58,7 @@ const MOOD = {
   race: { bpm: [128, 142], scales: ['maior', 'mixo', 'penta'], lead: ['square', 'triangle'], drums: 1 },
   survival: { bpm: [138, 152], scales: ['menor', 'dorico'], lead: ['sawtooth', 'square'], drums: 1 },
   hunt: { bpm: [120, 132], scales: ['dorico', 'mixo'], lead: ['square', 'triangle'], drums: 0.8 },
+  zone: { bpm: [126, 136], scales: ['mixo', 'dorico'], lead: ['square', 'sawtooth'], drums: 1 },
   team: { bpm: [124, 134], scales: ['maior', 'penta'], lead: ['triangle', 'square'], drums: 0.9 },
   final: { bpm: [146, 160], scales: ['menor', 'maior'], lead: ['sawtooth'], drums: 1 },
 };

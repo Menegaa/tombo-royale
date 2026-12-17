@@ -19,7 +19,7 @@ export class BotBrain {
     const inp = { mx: 0, mz: 0, jump: false, dive: false, grab: null };
     this.jumpCd -= dt;
     if (pl.state === 'ragdoll') return inp;
-    let dir = null, wait = false;
+    let dir = null, wait = false, curWp = null;
 
     if (map.path && (map.mode === 'race' || map.finalType === 'race')) {
       const path = map.path;
@@ -27,8 +27,13 @@ export class BotBrain {
       if (this.idx > 0 && p[2] < path[this.idx - 1].p[2] - 6) { // voltou (respawn)
         this.idx = 0; while (this.idx < path.length - 1 && p[2] > path[this.idx].p[2] - 0.8) this.idx++;
       }
-      const wp = path[this.idx];
-      const tx = wp.p[0] + this.off * wp.w, tz = wp.p[2];
+      const wp = path[this.idx]; curWp = wp;
+      // Trilha Escondida: às vezes o bot chuta o bloco errado.
+      if (this.gIdx !== this.idx) {
+        this.gIdx = this.idx; this.gOff = 0;
+        if (wp.guess && r() < 0.3 * (1.3 - this.skill)) { this.gOff = (r() < 0.5 ? -1 : 1) * wp.guess; if (Math.abs(wp.p[0] + this.gOff) > wp.lim + 0.1) this.gOff = -this.gOff; }
+      }
+      const tx = wp.p[0] + this.off * wp.w + (this.gOff || 0), tz = wp.p[2];
       dir = norm(tx - p[0], tz - p[2]);
       wait = !!wp.wait;
     } else if (map.mode === 'team' && ctx.paint) {
@@ -46,7 +51,13 @@ export class BotBrain {
         this.paintTarget = best;
       }
       dir = this.paintTarget ? norm(this.paintTarget.wp[0] - p[0], this.paintTarget.wp[2] - p[2]) : this.wander(pl, world);
-    } else if (map.mode === 'hunt') {
+    } else if (map.zoneAt) {
+      const z = map.zoneAt(t);
+      if (!this.zOff || r() < 0.01) this.zOff = [(r() - 0.5) * z[3], (r() - 0.5) * z[3]];
+      const tx = z[0] + this.zOff[0], tz = z[2] + this.zOff[1];
+      dir = Math.hypot(tx - p[0], tz - p[2]) < 0.6 ? null : norm(tx - p[0], tz - p[2]);
+      if (pl.grounded && this.jumpCd <= 0 && z[1] > p[1] + 0.3 && Math.hypot(z[0] - p[0], z[2] - p[2]) < z[3] + 7 && r() < 0.08) { inp.jump = true; this.jumpCd = 0.6; }
+    } else if (map.mode === 'hunt' || map.finalType === 'hunt') {
       const holders = ctx.flags, me = ctx.id;
       let best = null, bd = 1e9;
       const iHave = holders.has(me);
@@ -67,6 +78,21 @@ export class BotBrain {
           else if (bd < 3.5 && r() < 0.02 * this.skill) inp.dive = true;
         }
       } else dir = this.wander(pl, world);
+    } else if (map.tilt) {
+      // Prato Torto: anda para o lado mais alto, perto do centro.
+      const w = this.wander(pl, world) || [0, 0], n = pl.gn || [0, 1, 0];
+      dir = norm(w[0] * 0.3 - n[0] * 1.5 - p[0] * 0.25, w[1] * 0.3 - n[2] * 1.5 - p[2] * 0.25);
+    } else if (map.drum) {
+      // Rolão: corre contra o giro para ficar no topo.
+      const sx = this.wander(pl, world), dg = map.drum, u = Math.max(0, t);
+      const surf = (dg.ang(u + 0.05) - dg.ang(u)) / 0.05 * dg.R, mz = surf / 7.5 + (0.2 - p[2]) * 0.3;
+      inp.mx = Math.max(-0.6, Math.min(0.6, (this.off * 9.5 - p[0]) * 0.2)); inp.mz = Math.max(-0.3, Math.min(1, mz));
+      this.dash = Math.max(0, (this.dash || 0) - dt);
+      const holeAhead = !world.supportAt(p[0], p[1], p[2] + 0.9) || !world.supportAt(p[0], p[1], p[2] + 1.5);
+      if (holeAhead && p[2] < 1.2 && pl.grounded && r() < 0.5 + this.skill * 0.5) this.dash = 0.35;
+      if (this.dash > 0) inp.mz = 1;
+      if (pl.grounded && this.jumpCd <= 0 && this.dash > 0 && !world.supportAt(p[0], p[1], p[2] + 0.7)) { inp.jump = true; this.jumpCd = 0.5; }
+      return inp;
     } else if (map.waves) {
       dir = this.dodgeWalls(pl, world, t);
     } else if (map.colorGame) {
@@ -102,7 +128,7 @@ export class BotBrain {
       }
       return inp;
     }
-    if (dir) {
+    if (dir && !(curWp && curWp.guess)) {
       // Proteção de borda: não anda para o vazio.
       if (pl.grounded && !world.supportAt(p[0] + dir[0] * 0.9, p[1], p[2] + dir[1] * 0.9) && !world.supportAt(p[0] + dir[0] * 1.3, p[1], p[2] + dir[1] * 1.3) && !world.supportAt(p[0] + dir[0] * 1.1 + dir[1] * 0.3, p[1], p[2] + dir[1] * 1.1 - dir[0] * 0.3)) {
         let land = false;
@@ -135,7 +161,7 @@ export class BotBrain {
       if (moved < 0.6 && dir && !wait) { inp.jump = true; this.off = r() * 2 - 1; this.target = null; }
       this.stuckT = 0; this.last = p.slice();
     }
-    if (ctx.others && map.mode !== 'hunt' && r() < 0.012 * this.skill) {
+    if (ctx.others && map.mode !== 'hunt' && map.finalType !== 'hunt' && !map.drum && r() < (map.zoneAt ? 0.04 : 0.012) * this.skill) {
       const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw);
       for (const o of ctx.others) {
         if (o.id === ctx.id) continue;

@@ -10,8 +10,10 @@ import { BotBrain } from '../shared/bots.js';
 const $ = (id) => document.getElementById(id);
 const { scene, camera, sun, renderer } = createRenderer($('game'));
 const COLORS = ['#ff5d8f', '#ffb84d', '#ffe14d', '#7ee081', '#4dd4ff', '#6b8cff', '#b26bff', '#ff7bd5', '#4dffc3', '#ff6b4d', '#c8ff4d', '#ffffff'];
-const MODE_LABEL = { race: 'CORRIDA', survival: 'SOBREVIVÊNCIA', hunt: 'CAÇA', team: 'TIME', final: 'FINAL' };
-const MODE_COLOR = { race: '#4d9dff', survival: '#ff6b4d', hunt: '#ffb800', team: '#2fbf71', final: '#b26bff' };
+const MODE_LABEL = { race: 'CORRIDA', survival: 'SOBREVIVÊNCIA', hunt: 'CAÇA', zone: 'ZONA', team: 'TIME', final: 'FINAL' };
+const MODE_COLOR = { race: '#4d9dff', survival: '#ff6b4d', hunt: '#ffb800', zone: '#ff8a1c', team: '#2fbf71', final: '#b26bff' };
+const crownHunt = (g) => g.map.finalType === 'hunt';
+const zoneRank = (g) => { const arr = [...g.zoneT].sort((a, b) => b[1] - a[1]); const i = arr.findIndex(x => x[0] === myId); return { me: g.zoneT.get(myId) || 0, pos: i >= 0 ? i + 1 : arr.length + 1 }; };
 const TEAM_COLORS = ['#ff4d6d', '#3d8bff', '#3ccf6e'], TEAM_NAMES = ['Vermelho', 'Azul', 'Verde'];
 const isTouch = 'ontouchstart' in window;
 const evlog = [];
@@ -165,6 +167,7 @@ function handle(m) {
     case 'grab': if (G) onGrab(m); break;
     case 'shove': if (G) onShove(m); break;
     case 'flags': if (G) onFlags(m); break;
+    case 'zt': if (G) G.zoneT = new Map(m.z); break;
     case 'emote': if (G) { const a = G.av.get(m.id); if (a) { a.obj.userData.emote = m.e; a.obj.userData.emoteT = 2.5; } } break;
     case 'rend': if (G) onRoundEnd(m); break;
     case 'mend': onMatchEnd(m); break;
@@ -233,7 +236,7 @@ function startRound(m) {
     acc: 0, lastSend: 0, lastCount: null, goShown: false, specIdx: 0, specId: null, lastT: -99,
     camYaw: race ? Math.PI : Math.atan2(sp[0], sp[2]), camPitch: 0.42, camDist: 9, camTarget: new THREE.Vector3(sp[0], sp[1] + 1, sp[2]),
     grabReq: null, points: m.scoring === 'points', totals: new Map(m.totals || []), downUntil: 0, myAlive: 0,
-    teams: m.teams || null, paint: new Map(m.paint || []),
+    teams: m.teams || null, paint: new Map(m.paint || []), zoneT: new Map(),
   };
   for (const [tid, tm] of G.paint) view.setPaint(tid, TEAM_COLORS[tm]);
   if (G.teams) for (const [id, a] of av) {
@@ -264,11 +267,15 @@ function goalText(g) {
     if (g.mode === 'race' || g.map.finalType === 'race') return 'Quanto antes chegar, mais pontos (até 20).' + x2;
     if (g.mode === 'survival' || g.map.finalType === 'survival') return 'Pontos pelo tempo em pé (até 20). Caiu? Volta em 2 s.' + x2;
     if (g.mode === 'hunt') return 'Pontos pelo tempo com a bandeira, +5 se estiver com ela no fim.' + x2;
+    if (g.mode === 'zone') return 'Quem ficar mais tempo na zona ganha mais pontos (até 18).' + x2;
+    if (crownHunt(g)) return 'Pontos pelo tempo com a coroa, +10 se estiver com ela no fim.' + x2;
     if (g.mode === 'team') return (g.teams && g.teams[myId] != null ? `Time ${TEAM_NAMES[g.teams[myId]]}! ` : '') + '1º time 15 pts, 2º 8, 3º 3.' + x2;
   }
   if (g.mode === 'race') return `Os primeiros ${q} de ${n} se classificam!`;
   if (g.mode === 'survival') return `Sobreviva! Ficam ${q} de ${n}.`;
   if (g.mode === 'hunt') return `${q} bandeiras para ${n} jogadores. Esteja com uma no fim!`;
+  if (g.mode === 'zone') return `Os ${q} que ficarem mais tempo na zona se classificam!`;
+  if (crownHunt(g)) return 'Quem estiver com a coroa no fim vence!';
   if (g.mode === 'team') return g.teams && g.teams[myId] != null ? `Você está no time ${TEAM_NAMES[g.teams[myId]]}!` : 'Pinte mais que os outros times!';
   return g.map.finalType === 'race' ? 'O primeiro a pegar a coroa vence!' : 'O último de pé vence!';
 }
@@ -325,9 +332,9 @@ function onGrab(m) {
 }
 function onFlags(m) {
   G.flags = new Set(m.ids);
-  if (m.to === myId) { center('PEGOU A BANDEIRA!', 'green small', 1500); sfx.flag(); }
+  if (m.to === myId) { center(crownHunt(G) ? 'PEGOU A COROA!' : 'PEGOU A BANDEIRA!', 'green small', 1500); sfx.flag(); }
   else if (m.from === myId) { center('ROUBARAM SUA BANDEIRA!', 'red small', 1500); sfx.hit(); }
-  else feed(`${nameOf(m.to)} roubou a bandeira de ${nameOf(m.from)}`, 'f');
+  else feed(`${nameOf(m.to)} roubou a ${crownHunt(G) ? 'coroa' : 'bandeira'} de ${nameOf(m.from)}`, 'f');
 }
 function rankingHtml(totals, pts) {
   const pm = new Map(pts || []);
@@ -532,7 +539,7 @@ function respawnOrDie() {
     const sp = raceRespawn(map, g.pl.cp, g.world.t, map.spawns[g.m.spawns[myId]]);
     const cp = g.pl.cp; g.pl = newPlayer(sp, 0); g.pl.cp = cp; g.camYaw = Math.PI;
     center('Ops!', 'small', 700); sfx.elim();
-  } else if (g.mode === 'hunt' || g.mode === 'team') {
+  } else if (g.mode === 'hunt' || g.mode === 'team' || g.mode === 'zone' || crownHunt(g)) {
     g.pl = newPlayer(map.spawns[Math.floor(Math.random() * map.spawns.length)], 0);
     center('Ops!', 'small', 700);
   } else if (g.points) {
@@ -578,7 +585,7 @@ function updateGame(dt) {
       o.position.set(g.pl.p[0], g.pl.p[1] - 0.5, g.pl.p[2]);
       o.rotation.y = g.pl.yaw;
       animate(o, animCode(g.pl), Math.hypot(g.pl.v[0] - g.pl.gv[0], g.pl.v[2] - g.pl.gv[2]), dt, g.pl.v[1]);
-      o.userData.flag.visible = g.flags.has(myId);
+      o.userData.flag.visible = g.flags.has(myId) && !crownHunt(g); if (crownHunt(g)) o.userData.crown.visible = g.flags.has(myId);
       continue;
     }
     if (!a.alive) { if (!(g.winnerShow && g.specId === id)) continue; }
@@ -600,7 +607,7 @@ function updateGame(dt) {
     const vy = (o.position.y - prev.y) / Math.max(dt, 1e-3);
     if (a.shoveT > 0) a.shoveT -= dt;
     animate(o, a.shoveT > 0 ? 5 : a.grabbing && s1.a === 0 ? 4 : s1.a, a.speed, dt, vy);
-    o.userData.flag.visible = a.flag || g.flags.has(id);
+    const hasF = a.flag || g.flags.has(id); o.userData.flag.visible = hasF && !crownHunt(g); if (crownHunt(g) && !g.winnerShow) o.userData.crown.visible = hasF;
   }
   g.view.update(t, dt, g.world.tileFall);
   // Câmera
@@ -632,11 +639,15 @@ function updateHud(g, sn, t) {
     if (g.mode === 'race' || g.map.finalType === 'race') line = `${g.qualified.size}/${g.m.ids.length} chegaram`;
     else if (g.mode === 'survival' || g.map.finalType === 'survival') line = `${Math.floor(g.myAlive)} s em pé`;
     else if (g.mode === 'hunt') line = `${g.flags.size} 🚩 bandeiras`;
+    else if (g.mode === 'zone') { const z = zoneRank(g); line = `${Math.floor(z.me)} s na zona · ${z.pos}º`; }
+    else if (crownHunt(g)) line = g.flags.has(myId) ? '👑 com você!' : `👑 com ${nameOf([...g.flags][0])}`;
     else { const sc = Array(g.m.nTeams || 2).fill(0); for (const tm of g.paint.values()) sc[tm]++; line = sc.map((v, i) => `<span style="color:${TEAM_COLORS[i]}">${v}</span>`).join(' · '); }
     txt = `${line}<small>${mine}</small>`;
   } else if (g.mode === 'race') txt = `${g.qualified.size} / ${g.m.quota}<small>classificados</small>`;
   else if (g.mode === 'survival') txt = `${alive}<small>restantes · ficam ${g.m.quota}</small>`;
   else if (g.mode === 'hunt') txt = `${g.flags.size} 🚩<small>bandeiras</small>`;
+  else if (g.mode === 'zone') { const z = zoneRank(g); txt = `${Math.floor(z.me)} s<small>na zona · ${z.pos}º (ficam ${g.m.quota})</small>`; }
+  else if (crownHunt(g)) txt = `👑<small>${g.flags.has(myId) ? 'está com você!' : 'com ' + esc(nameOf([...g.flags][0]))}</small>`;
   else if (g.mode === 'team') {
     const sc = Array(g.m.nTeams || 2).fill(0); for (const tm of g.paint.values()) sc[tm]++;
     txt = sc.map((v, i) => `<span style="color:${TEAM_COLORS[i]}">${v}</span>`).join(' · ') + `<small>${g.teams && g.teams[myId] != null ? 'seu time: ' + TEAM_NAMES[g.teams[myId]] : 'azulejos pintados'}</small>`;
@@ -647,8 +658,8 @@ function updateHud(g, sn, t) {
   const show = g.mode === 'final' && g.map.finalType === 'survival' ? Math.max(0, t) : (t < 0 ? g.map.duration : remain);
   const clk = `${Math.floor(show / 60)}:${String(Math.floor(show % 60)).padStart(2, '0')}`;
   if ($('clock').textContent !== clk) $('clock').textContent = clk;
-  $('flagInfo').classList.toggle('hidden', !(g.mode === 'hunt' && g.alive && g.flags.has(myId)));
-  $('flagInfo').textContent = 'VOCÊ ESTÁ COM A BANDEIRA! FUJA!';
+  $('flagInfo').classList.toggle('hidden', !((g.mode === 'hunt' || crownHunt(g)) && g.alive && g.flags.has(myId)));
+  $('flagInfo').textContent = crownHunt(g) ? 'VOCÊ ESTÁ COM A COROA! FUJA!' : 'VOCÊ ESTÁ COM A BANDEIRA! FUJA!';
 }
 
 // --------------------------------------------------------------- Loop

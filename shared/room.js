@@ -83,23 +83,24 @@ export class Room {
     if (this.points) {
       if (this.roundIdx >= this.roundsCfg - 1) mode = 'final';
       else {
-        let opts = (n >= 4 ? ['race', 'race', 'survival', 'hunt', 'team'] : ['race', 'race', 'survival', 'hunt']).filter(m => m !== this.lastMode && POOLS[m].some(id => !this.usedMaps.has(id)));
+        let opts = (n >= 4 ? ['race', 'race', 'survival', 'hunt', 'zone', 'team'] : ['race', 'race', 'survival', 'hunt', 'zone']).filter(m => m !== this.lastMode && POOLS[m].some(id => !this.usedMaps.has(id)));
         if (!opts.length) opts = ['race', 'survival'];
         mode = this.roundIdx === 0 ? 'race' : opts[Math.floor(Math.random() * opts.length)];
       }
       this.lastMode = mode;
     } else if (n <= 3 || this.roundIdx >= 3) mode = 'final';
     else if (this.roundIdx === 0) mode = 'race';
-    else if (this.roundIdx === 1) mode = (n >= 6 ? ['race', 'survival', 'hunt', 'team'] : ['race', 'survival', 'hunt'])[Math.floor(Math.random() * (n >= 6 ? 4 : 3))];
+    else if (this.roundIdx === 1) { const o = n >= 6 ? ['race', 'survival', 'hunt', 'zone', 'team'] : ['race', 'survival', 'hunt', 'zone']; mode = o[Math.floor(Math.random() * o.length)]; }
     else mode = n >= 6 && Math.random() < 0.25 ? 'team' : Math.random() < 0.6 ? 'survival' : 'race';
     if (CFG.forceMode && mode !== 'final') mode = CFG.forceMode;
     let pool = POOLS[mode].filter(id => !this.usedMaps.has(id));
     if (!pool.length) pool = POOLS[mode];
-    if (CFG.forceMap && mode !== 'final') pool = [CFG.forceMap];
+    if (CFG.forceMap && (mode !== 'final' || CFG.forceMode === 'final')) pool = [CFG.forceMap];
     const id = pool[Math.floor(Math.random() * pool.length)];
     this.usedMaps.add(id);
     let quota;
     if (this.points) quota = mode === 'hunt' ? Math.max(1, Math.ceil(n * 0.5)) : n;
+    else if (mode === 'zone') quota = Math.max(1, Math.round(n * 0.55));
     else if (mode === 'final') quota = 1;
     else if (mode === 'hunt') quota = Math.max(1, Math.round(n * 0.55));
     else quota = Math.max(1, Math.min(n - 1, Math.round(n * (n > 10 ? 0.65 : 0.6))));
@@ -120,7 +121,7 @@ export class Room {
       idx: this.roundIdx, mapId: id, seed, map, world, quota, startAt, endAt: startAt + map.duration * 1000,
       mode: map.mode, finalType: map.finalType, ids, spawns, alive: new Set(ids), qualified: [], eliminated: [],
       flags: new Set(), flagImmune: new Map(), ended: false, lastT: 0, teams: null, paint: new Map(),
-      points: this.points, mult: this.points && map.mode === 'final' ? 2 : 1, down: new Map(), aliveT: new Map(), holdT: new Map(), lastTick: 0,
+      points: this.points, mult: this.points && map.mode === 'final' ? 2 : 1, down: new Map(), aliveT: new Map(), holdT: new Map(), zoneT: new Map(), ztLast: 0, lastTick: 0,
     };
     if (this.points && (map.mode === 'survival' || map.finalType === 'survival')) this.round.endAt = startAt + Math.min(map.duration, 70) * 1000;
     if (map.mode === 'team') {
@@ -132,6 +133,7 @@ export class Room {
     if (map.mode === 'hunt') {
       for (const pid of shuffle(ids.slice()).slice(0, quota)) this.round.flags.add(pid);
     }
+    if (map.finalType === 'hunt') this.round.flags.add(shuffle(ids.slice())[0]);
     for (const pid of ids) {
       const c = this.members.get(pid);
       if (!c) continue;
@@ -189,7 +191,7 @@ export class Room {
     if (Math.hypot(t.p[0] - c.p[0], t.p[1] - c.p[1], t.p[2] - c.p[2]) > 2.6) return;
     c.grabbing = tid; c.grabT = now(); t.grabbedBy = c.id;
     this.broadcast({ t: 'grab', a: c.id, b: tid, on: true });
-    if (r.mode === 'hunt' && r.flags.has(tid) && !r.flags.has(c.id) && (r.flagImmune.get(tid) || 0) < now()) {
+    if ((r.mode === 'hunt' || r.finalType === 'hunt') && r.flags.has(tid) && !r.flags.has(c.id) && (r.flagImmune.get(tid) || 0) < now()) {
       r.flags.delete(tid); r.flags.add(c.id); r.flagImmune.set(c.id, now() + 2500);
       this.broadcast({ t: 'flags', ids: [...r.flags], from: tid, to: c.id });
       setTimeout(() => { if (c.grabbing === tid) { this.release(c.id); } }, 300);
@@ -248,6 +250,13 @@ export class Room {
     } else if (r.mode === 'survival' || r.finalType === 'survival') {
       const dur = (r.endAt - r.startAt) / 1000;
       for (const [id, s] of r.aliveT) pts.set(id, Math.round(20 * Math.min(1, s / dur)));
+    } else if (r.mode === 'zone') {
+      const rank = [...r.zoneT].filter(x => x[1] > 0.5).sort((a, b) => b[1] - a[1]);
+      rank.forEach(([id], i) => pts.set(id, Math.round(3 + 15 * (n - 1 - i) / Math.max(1, n - 1))));
+    } else if (r.finalType === 'hunt') {
+      const dur = (r.endAt - r.startAt) / 1000;
+      for (const [id, s] of r.holdT) pts.set(id, Math.round(20 * Math.min(1, s / dur)));
+      for (const id of r.flags) pts.set(id, (pts.get(id) || 0) + 10);
     } else if (r.mode === 'hunt') {
       const dur = (r.endAt - r.startAt) / 1000;
       for (const [id, s] of r.holdT) pts.set(id, Math.round(15 * Math.min(1, s / dur)));
@@ -303,6 +312,10 @@ export class Room {
       for (const id of [...r.alive]) if (!r.flags.has(id)) r.eliminated.push(id);
       r.qualified.push(...q);
       next = r.qualified.slice();
+    } else if (r.mode === 'zone') {
+      const order = [...r.alive].sort((a, b) => (r.zoneT.get(b) || 0) - (r.zoneT.get(a) || 0) || Math.random() - 0.5);
+      r.qualified.push(...order.slice(0, r.quota)); r.eliminated.push(...order.slice(r.quota));
+      next = r.qualified.slice();
     } else if (r.mode === 'survival') {
       r.qualified.push(...r.alive);
       next = r.qualified.slice();
@@ -312,6 +325,7 @@ export class Room {
     } else { // final
       let winner = null;
       if (r.finalType === 'race') winner = r.qualified[0] ?? null;
+      else if (r.finalType === 'hunt') winner = [...r.flags][0] ?? ([...r.alive][0] ?? null);
       else winner = r.alive.size ? [...r.alive][Math.floor(Math.random() * r.alive.size)] : r.eliminated[r.eliminated.length - 1];
       if (r.finalType === 'survival' && r.alive.size) r.qualified.push(...r.alive);
       next = winner != null ? [winner] : [];
@@ -364,6 +378,17 @@ export class Room {
         if (r.flags.has(id)) r.holdT.set(id, (r.holdT.get(id) || 0) + dt);
       }
     }
+    // Zona: soma o tempo de quem está dentro dela
+    if (r.map.zoneAt && t >= 0) {
+      const dt = r.zLast ? (tn - r.zLast) / 1000 : 0; r.zLast = tn;
+      const z = r.map.zoneAt(t);
+      for (const id of r.alive) {
+        const c = this.members.get(id);
+        if (!c || !c.p || (r.down.get(id) || 0) > tn) continue;
+        if (Math.hypot(c.p[0] - z[0], c.p[2] - z[2]) < z[3] && c.p[1] > z[1] - 0.5 && c.p[1] < z[1] + z[4]) r.zoneT.set(id, (r.zoneT.get(id) || 0) + dt);
+      }
+      if (tn - r.ztLast > 500) { r.ztLast = tn; this.broadcast({ t: 'zt', z: [...r.zoneT].map(([id, s]) => [id, +s.toFixed(1)]) }); }
+    }
     // Snapshot
     const pl = [];
     for (const id of r.alive) {
@@ -374,7 +399,7 @@ export class Room {
     this.broadcast({ t: 's', st: tn, pl });
     // Fim por tempo
     if (tn >= r.endAt) this.endRound();
-    else if ((r.mode === 'hunt' || r.mode === 'team') && r.alive.size === 0) this.endRound();
+    else if ((r.mode === 'hunt' || r.mode === 'team' || r.mode === 'zone') && r.alive.size === 0) this.endRound();
     else if (!r.points && r.mode === 'final' && r.finalType === 'survival' && r.alive.size <= 1) this.endRound();
   }
 
@@ -424,7 +449,7 @@ export class Room {
     if (map.mode === 'race' || map.finalType === 'race') {
       const sp = raceRespawn(map, b.cp, r.world.t, map.spawns[r.spawns[b.id]]);
       b.pl = newPlayer(sp, 0); b.brain.reset(); b.botFallT = 0.4;
-    } else if (map.mode === 'hunt' || map.mode === 'team') {
+    } else if (map.mode === 'hunt' || map.mode === 'team' || map.mode === 'zone' || map.finalType === 'hunt') {
       b.pl = newPlayer(map.spawns[Math.floor(Math.random() * map.spawns.length)], 0); b.botFallT = 0.4;
     } else if (r.points) {
       let sp = map.spawns[Math.floor(Math.random() * map.spawns.length)];

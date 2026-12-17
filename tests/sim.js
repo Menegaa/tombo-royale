@@ -33,7 +33,7 @@ for (const id of Object.keys(MAPS)) {
           if (map.mode === 'race' || map.finalType === 'race') {
             const s = raceRespawn(map, b.cp, t, map.spawns[b.id]);
             b.pl = newPlayer(s); b.brain.reset();
-          } else if (map.mode === 'hunt' || map.mode === 'team') { b.pl = newPlayer(map.spawns[b.id]); }
+          } else if (map.mode === 'hunt' || map.mode === 'team' || map.mode === 'zone' || map.finalType === 'hunt') { b.pl = newPlayer(map.spawns[b.id % map.spawns.length]); }
           else { b.out = true; b.outT = t; }
         },
       });

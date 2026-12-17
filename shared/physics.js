@@ -195,8 +195,9 @@ export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
   const speed = MOVE_SPEED * (pl.grabbed ? 0.35 : 1) * (pl.grabbing ? 0.55 : 1) * (pl.speedMul || 1);
   const gv = pl.gv;
   if (control > 0) {
-    const tx = mx * speed + gv[0], tz = mz * speed + gv[2];
-    const acc = (pl.grounded ? ACC_GROUND : ACC_AIR) * control;
+    const wd = pl.wind || [0, 0], go = pl.groundObj;
+    const tx = mx * speed + gv[0] + wd[0], tz = mz * speed + gv[2] + wd[1];
+    const acc = (pl.grounded ? (go && go.ice ? (go.ice === 'semi' ? 14 : 10) : ACC_GROUND) : ACC_AIR) * control;
     let dx = tx - v[0], dz = tz - v[2];
     const dl = Math.hypot(dx, dz), maxd = acc * dt;
     if (dl > maxd) { dx *= maxd / dl; dz *= maxd / dl; }
@@ -206,6 +207,8 @@ export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
     const f = Math.max(0, 1 - (pl.state === 'slide' ? 5 : 3.5) * dt);
     v[0] = gv[0] + (v[0] - gv[0]) * f; v[2] = gv[2] + (v[2] - gv[2]) * f;
   }
+  // No gelo a gravidade puxa ladeira abaixo.
+  if (pl.grounded && pl.groundObj && pl.groundObj.ice && pl.gn) { const n = pl.gn, k = GRAV * n[1] * dt; v[0] += n[0] * k; v[2] += n[2] * k; }
   if (inp.jump && pl.grounded && pl.state === 'normal' && !pl.grabbed) {
     v[1] = Math.max(v[1], gv[1]) + JUMP_V; pl.grounded = false; cb.onJump && cb.onJump();
   }
@@ -226,7 +229,7 @@ export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
   const h = dt / steps;
   const wasGrounded = pl.grounded;
   pl.grounded = false;
-  let groundObj = null, gNy = 0;
+  let groundObj = null, gNy = 0, gN = null;
   for (let s = 0; s < steps; s++) {
     p[0] += v[0] * h; p[1] += v[1] * h; p[2] += v[2] * h;
     for (let it = 0; it < 2; it++) {
@@ -275,7 +278,7 @@ export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
           if (o.bounce) { v[1] = o.bounce; pl.gv = [0, 0, 0]; cb.onBounce && cb.onBounce(o); continue; }
           pl.grounded = true;
           if (ny > gNy) {
-            gNy = ny; groundObj = o;
+            gNy = ny; groundObj = o; gN = [nx, ny, nz];
             const g = ov.slice();
             if (o.conveyor) { const c = o.conveyor; g[0] += o.m[0] * c[0] + o.m[1] * c[1] + o.m[2] * c[2]; g[2] += o.m[6] * c[0] + o.m[7] * c[1] + o.m[8] * c[2]; }
             pl.gv = g;
@@ -288,7 +291,7 @@ export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
   }
   if (!pl.grounded && wasGrounded) { /* mantém gv como referência no ar */ }
   if (pl.grounded && !groundObj) pl.gv = [0, 0, 0];
-  pl.groundObj = groundObj;
+  pl.groundObj = groundObj; pl.gn = gN;
 
   // Empurrão entre jogadores
   if (others) {
@@ -302,9 +305,13 @@ export function stepPlayer(pl, inp, world, dt, others, cb = {}) {
       }
     }
   }
+  const wind = [0, 0];
   for (const z of world.zones) {
-    if (z.on && pointInside(z, p)) cb.onZone && cb.onZone(z);
+    if (!z.on || !pointInside(z, p)) continue;
+    if (z.wind) { if (!z.windOn || z.windOn(world.t)) { wind[0] += z.wind[0]; wind[1] += z.wind[1]; } continue; }
+    cb.onZone && cb.onZone(z);
   }
+  pl.wind = wind;
   if (p[1] < killYAt(world.map, world.t)) cb.onFall && cb.onFall();
 }
 

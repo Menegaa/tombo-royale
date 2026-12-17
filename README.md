@@ -29,14 +29,16 @@ Abra `http://localhost:3000/?solo` para jogar contra 19 bots: as mesmas regras d
 | Time | pinte o piso com a cor do seu time; o time com menos área é eliminado |
 | Final | primeiro a pegar a coroa, ou último de pé |
 
-## Mapas (19, cada um gerado por seed: fases, velocidades, posições, faixas e tema de cores mudam a cada partida)
+## Mapas (28, cada um gerado por seed: fases, velocidades, posições, faixas e tema de cores mudam a cada partida)
 
 Todos os mapas são criações originais do Tombo Royale. Numa mesma partida nenhum mapa se repete.
 
-- **Corrida:** Ladeira dos Rolos, Pêndulos do Penhasco, Esteira Maluca, Selva de Catracas, Morro do Melado (a gosma sobe atrás de você), Portas da Sorte (portas que abrem ou são parede), Gangorras e Rolos
-- **Sobrevivência:** Varredor Duplo, Chão Traiçoeiro, Chuva de Bolas, Paredão (encaixe-se no buraco da parede), Cor Certa (fique no bloco da cor do telão)
-- **Caça:** Pega-Bandeira, Ilhas da Bandeira · **Time:** Pinta-Chão
-- **Final:** Torre da Coroa, Varredor Final, Azulejo Final, Cume da Coroa
+- **Corrida:** Ladeira dos Rolos, Pêndulos do Penhasco, Esteira Maluca, Selva de Catracas, Morro do Melado (a gosma sobe atrás de você), Portas da Sorte, Gangorras e Rolos, Trilha Escondida (só alguns blocos aguentam), Portões do Ritmo, Ventania (ventiladores e cata-ventos), Pista Escorregadia (gelo)
+- **Sobrevivência:** Varredor Duplo, Chão Traiçoeiro, Chuva de Bolas, Paredão, Cor Certa, Prato Torto (plataforma que inclina), Rolão Furado (cilindro giratório com buracos)
+- **Caça:** Pega-Bandeira, Ilhas da Bandeira
+- **Zona:** Rei do Morro, Holofote — classifica quem ficar mais tempo dentro da zona brilhante
+- **Time:** Pinta-Chão
+- **Final:** Torre da Coroa, Varredor Final, Azulejo Final, Cume da Coroa, Coroa Fujona (só existe uma coroa; quem estiver com ela no fim vence)
 
 Cada mapa tem a própria música, gerada por código a partir do mapa (tom, escala, andamento, timbres e melodia).
 

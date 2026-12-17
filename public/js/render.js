@@ -125,12 +125,14 @@ export class MapView {
     else if (o.bumper) { const t = stripeTex(col, '#ffffff', 4, false); m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, emissive: col, emissiveIntensity: 0.2 }); }
     else if (o.crumble) m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, transparent: true });
     else if (o.paint) m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.4 });
+    else if (o.deco === 'zonelight') { m = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.8, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }); }
+    else if (o.ice) m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.08, metalness: 0.15, emissive: '#bfefff', emissiveIntensity: 0.15 });
     else if (o.deco === 'sign') m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.3, emissive: col, emissiveIntensity: 0.5 });
-    else m = new THREE.MeshStandardMaterial({ color: col, roughness: o.deco && o.deco !== 'door' ? 0.6 : 0.55, transparent: o.deco === 'door' });
+    else m = new THREE.MeshStandardMaterial({ color: col, roughness: o.deco && o.deco !== 'door' && o.deco !== 'fake' ? 0.6 : 0.55, transparent: o.deco === 'door' || o.deco === 'fake' });
     const mesh = new THREE.Mesh(g, m);
     mesh.castShadow = !o.crumble || true; mesh.receiveShadow = true;
     mesh.position.set(...o.p); mesh.rotation.set(...o.r);
-    if (!o.deco && !o.knock && !o.crumble && o.shape === 'box' && o.size[1] <= 1.01 && o.size[0] > 3) {
+    if (!o.deco && !o.knock && !o.crumble && !o.ice && o.shape === 'box' && o.size[1] <= 1.01 && o.size[0] > 3) {
       // Borda decorativa em plataformas
       const edge = new THREE.Mesh(roundedBox(o.size[0] + 0.1, 0.25, o.size[2] + 0.1, 0.1), new THREE.MeshStandardMaterial({ color: shade(col, -0.12), roughness: 0.6 }));
       edge.position.y = -0.45; mesh.add(edge);
@@ -139,7 +141,7 @@ export class MapView {
     o.mesh = mesh;
     if (o.pose) this.dyn.push(o);
     if (o.colorAt) (this.colored ||= []).push(o);
-    if (o.deco === 'door') (this.fakeDoors ||= []).push(o);
+    if (o.deco === 'door' || o.deco === 'fake') (this.fakeDoors ||= []).push(o);
     if (o.crumble) this.tiles.push(o);
   }
   setPaint(id, color) {
@@ -192,7 +194,8 @@ export class MapView {
       if (o.brokenAt == null) continue;
       const d = (performance.now() - o.brokenAt) / 1000;
       if (d > 0.7) { o.mesh.visible = false; continue; }
-      o.mesh.rotation.x = -d * 2.4; o.mesh.position.y = o.p[1] - d * 2.5; o.mesh.material.opacity = 1 - d / 0.7;
+      if (o.deco === 'fake') { o.mesh.position.y = o.p[1] - d * d * 14; o.mesh.rotation.z = d * 0.8; } else { o.mesh.rotation.x = -d * 2.4; o.mesh.position.y = o.p[1] - d * 2.5; }
+      o.mesh.material.opacity = 1 - d / 0.7;
     }
     this.gooTex.offset.x = (t * 0.01) % 1; this.gooTex.offset.y = (t * 0.006) % 1;
     this.goo.position.y = this.map.killY + 4 + gooRise(this.map, t) + Math.sin(t * 0.8) * 0.15;
@@ -202,7 +205,7 @@ export class MapView {
     let hit = false;
     for (const o of this.fakeDoors || []) {
       if (o.brokenAt != null) continue;
-      for (const q of points) if (Math.abs(q[0] - o.p[0]) < o.size[0] / 2 + 0.3 && Math.abs(q[2] - o.p[2]) < 1.0 && q[1] < 4) { o.brokenAt = performance.now(); hit = true; break; }
+      for (const q of points) if (Math.abs(q[0] - o.p[0]) < o.size[0] / 2 + 0.25 && Math.abs(q[2] - o.p[2]) < o.size[2] / 2 + 0.35 && Math.abs(q[1] - o.p[1]) < o.size[1] / 2 + 0.6) { o.brokenAt = performance.now(); hit = true; break; }
     }
     return hit;
   }
