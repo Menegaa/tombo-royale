@@ -2,13 +2,32 @@
 import * as THREE from 'three';
 
 const geo = {
-  body: new THREE.SphereGeometry(0.55, 28, 20),
+  body: gumdropGeometry(),
   ball: new THREE.SphereGeometry(1, 16, 12),
   cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
   cone: new THREE.ConeGeometry(1, 1, 16),
   torus: new THREE.TorusGeometry(1, 0.18, 8, 20),
 };
+// Corpo de "goma": um pouco mais largo embaixo e com a base achatada, como uma bala de goma.
+function gumdropGeometry() {
+  const g = new THREE.SphereGeometry(0.55, 32, 24), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = 1 + 0.08 * (-y / 0.55);
+    x *= k; z *= k;
+    if (y < -0.45) y = -0.45 + (y + 0.45) * 0.5;
+    p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 const matCache = new Map();
+// Material brilhante de bala (verniz por cima), usado no corpo e nas mãos.
+function gummy(color) {
+  const k = 'gummy' + color;
+  if (!matCache.has(k)) matCache.set(k, new THREE.MeshPhysicalMaterial({ color, roughness: 0.38, metalness: 0, clearcoat: 0.9, clearcoatRoughness: 0.18, sheen: 0.4, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.5 }));
+  return matCache.get(k);
+}
 function mat(color, opts = {}) {
   const k = color + JSON.stringify(opts);
   if (!matCache.has(k)) matCache.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.02, ...opts }));
@@ -25,7 +44,7 @@ export function makeCharacter({ color = '#ff5d8f', color2 = '#4dd4ff', hat = 0, 
   const body = new THREE.Group();     // squash & stretch
   root.add(tilt); tilt.add(body);
   tilt.position.y = 0.6; body.position.y = 0;
-  const main = mat(color), sec = mat(color2), dark = mat('#2a2238'), white = mat('#ffffff');
+  const main = gummy(color), sec = mat(color2), dark = mat('#2a2238'), white = mat('#ffffff'), shine = mat('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.6 });
 
   const b = mesh(geo.body, main, 1, 1.08, 0.95); body.add(b);
   const belly = mesh(geo.ball, sec, 0.3, 0.2, 0.1); belly.position.set(0, -0.32, 0.38); body.add(belly);
@@ -34,11 +53,13 @@ export function makeCharacter({ color = '#ff5d8f', color2 = '#4dd4ff', hat = 0, 
   if (eyes === 1) {
     const e = mesh(geo.ball, white, 0.21, 0.21, 0.1); face.add(e);
     const pu = mesh(geo.ball, dark, 0.1, 0.1, 0.06); pu.position.z = 0.08; face.add(pu);
+    const hl = mesh(geo.ball, shine, 0.032); hl.position.set(-0.035, 0.035, 0.13); face.add(hl);
     const lid = mesh(geo.ball, main, 0.22, 0.1, 0.11); lid.position.set(0, 0.17, 0.01); face.add(lid);
   } else {
     for (const sx of [-1, 1]) {
       const e = mesh(geo.ball, white, 0.15, 0.17, 0.09); e.position.x = sx * 0.17; face.add(e);
       const pu = mesh(geo.ball, dark, 0.075, 0.085, 0.05); pu.position.set(sx * 0.17, eyes === 2 ? -0.04 : 0.01, 0.07); face.add(pu);
+      if (eyes !== 2) { const hl = mesh(geo.ball, shine, 0.024); hl.position.set(sx * 0.17 - 0.025, 0.04, 0.115); face.add(hl); }
       if (eyes === 2) { const lid = mesh(geo.ball, main, 0.16, 0.09, 0.1); lid.position.set(sx * 0.17, 0.08, 0.01); face.add(lid); }
     }
   }
