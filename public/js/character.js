@@ -3,23 +3,32 @@ import * as THREE from 'three';
 
 const geo = {
   body: gumdropGeometry(),
+  belly: bellyGeometry(),
   ball: new THREE.SphereGeometry(1, 16, 12),
   cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
   cone: new THREE.ConeGeometry(1, 1, 16),
   torus: new THREE.TorusGeometry(1, 0.18, 8, 20),
 };
 // Corpo de "goma": um pouco mais largo embaixo e com a base achatada, como uma bala de goma.
-function gumdropGeometry() {
-  const g = new THREE.SphereGeometry(0.55, 32, 24), p = g.attributes.position;
+function gumdrop(g, r = 0.55) {
+  const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = 1 + 0.08 * (-y / 0.55);
+    const k = 1 + 0.08 * (-y / r);
     x *= k; z *= k;
-    if (y < -0.45) y = -0.45 + (y + 0.45) * 0.5;
+    if (y < -0.45 * r / 0.55) y = -0.45 * r / 0.55 + (y + 0.45 * r / 0.55) * 0.5;
     p.setXYZ(i, x, y, z);
   }
   g.computeVertexNormals();
   return g;
+}
+function gumdropGeometry() { return gumdrop(new THREE.SphereGeometry(0.55, 32, 24)); }
+// Barriga: um pedaço da própria superfície do corpo, levemente por fora dela, então fica
+// rente como uma mancha pintada em vez de um volume grudado na frente.
+function bellyGeometry() {
+  const g = new THREE.SphereGeometry(0.556, 24, 8, 0, Math.PI * 2, 0, 0.4);
+  g.rotateX(Math.PI / 2 + 0.78);  // eixo da calota apontando para frente e um pouco para baixo
+  return gumdrop(g, 0.556);
 }
 const matCache = new Map();
 // Material brilhante de bala (verniz por cima), usado no corpo e nas mãos.
@@ -47,7 +56,7 @@ export function makeCharacter({ color = '#ff5d8f', color2 = '#4dd4ff', hat = 0, 
   const main = gummy(color), sec = mat(color2), dark = mat('#2a2238'), white = mat('#ffffff'), shine = mat('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.6 });
 
   const b = mesh(geo.body, main, 1, 1.08, 0.95); body.add(b);
-  const belly = mesh(geo.ball, sec, 0.3, 0.2, 0.1); belly.position.set(0, -0.32, 0.38); body.add(belly);
+  const belly = mesh(geo.belly, sec, 1, 1.08, 0.95); belly.castShadow = false; body.add(belly);
   // Olhos
   const face = new THREE.Group(); face.position.set(0, 0.14, 0.46); body.add(face);
   if (eyes === 1) {
