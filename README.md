@@ -33,6 +33,8 @@ Abra `http://localhost:3000/?solo` para jogar contra 19 bots: as mesmas regras d
 
 Todos os mapas são criações originais do Tombo Royale. Numa mesma partida nenhum mapa se repete.
 
+As corridas têm dois atos: depois do percurso original vem um segundo trecho com versões mais duras das mesmas mecânicas (pontes mais finas, obstáculos mais rápidos), cerca do dobro do comprimento. As rodadas de corrida duram até 4–5 min, e os mapas de sobrevivência aceleram mais rápido e vão até 95–120 s.
+
 - **Corrida:** Ladeira dos Rolos, Pêndulos do Penhasco, Esteira Maluca, Selva de Catracas, Morro do Melado (a gosma sobe atrás de você), Portas da Sorte, Gangorras e Rolos, Trilha Escondida (só alguns blocos aguentam), Portões do Ritmo, Ventania (ventiladores e cata-ventos), Pista Escorregadia (gelo)
 - **Sobrevivência:** Varredor Duplo, Chão Traiçoeiro, Chuva de Bolas, Paredão, Cor Certa, Prato Torto (plataforma que inclina), Rolão Furado (cilindro giratório com buracos)
 - **Caça:** Pega-Bandeira, Ilhas da Bandeira

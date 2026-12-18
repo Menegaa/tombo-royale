@@ -13,7 +13,7 @@ for (const id of Object.keys(MAPS)) {
   const flags = new Set(bots.slice(0, 10).map(b => b.id));
   const teams = {}; bots.forEach(b => { teams[b.id] = b.id % 3; }); const paint = new Map();
   const dt = 1 / 60; let t = 0, finished = 0, firstFin = null, tiles = 0;
-  const limit = Math.min(map.duration, 150);
+  const limit = Math.min(map.duration, 300);
   const t0 = Date.now();
   while (t < limit) {
     world.update(t, dt);
