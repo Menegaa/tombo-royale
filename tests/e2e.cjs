@@ -39,7 +39,7 @@ const OUT = process.argv[3] || '.';
   console.log('estado Ana:', st);
   await a.keyboard.up('KeyW');
   // Espera até uma rodada terminar
-  await a.waitForSelector('#results:not(.hidden), #winner:not(.hidden)', { timeout: 200000 });
+  await a.waitForSelector('#results:not(.hidden), #winner:not(.hidden)', { timeout: 330000 }); // corridas vão até 300 s
   await a.screenshot({ path: OUT + '/06-resultado.png' });
   console.log('resultado:', (await a.textContent('#resTitle')) || (await a.textContent('#winName')));
   await a.waitForFunction(() => window.__tombo.G && window.__tombo.G.m.idx === 1, null, { timeout: 30000 }).catch(() => console.log('sem rodada 2 (ambos eliminados?)'));

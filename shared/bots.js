@@ -11,7 +11,7 @@ export class BotBrain {
     this.target = null; this.retarget = 0;
     this.stuckT = 0; this.last = null; this.jumpCd = 0; this.react = 0;
   }
-  reset() { this.paintTarget = null; this.tiles = null; this.idx = 0; this.target = null; this.stuckT = 0; this.last = null; }
+  reset() { this.learn = (this.learn || 0) + 1; this.paintTarget = null; this.tiles = null; this.idx = 0; this.target = null; this.stuckT = 0; this.last = null; }
 
   think(pl, world, t, dt, ctx) {
     const map = world.map, p = pl.p, r = this.r;
@@ -28,10 +28,10 @@ export class BotBrain {
         this.idx = 0; while (this.idx < path.length - 1 && p[2] > path[this.idx].p[2] - 0.8) this.idx++;
       }
       const wp = path[this.idx]; curWp = wp;
-      // Trilha Escondida: às vezes o bot chuta o bloco errado.
+      // Trilha Escondida: às vezes o bot chuta o bloco errado (a cada queda ele lembra mais do caminho).
       if (this.gIdx !== this.idx) {
         this.gIdx = this.idx; this.gOff = 0;
-        if (wp.guess && r() < 0.3 * (1.3 - this.skill)) { this.gOff = (r() < 0.5 ? -1 : 1) * wp.guess; if (Math.abs(wp.p[0] + this.gOff) > wp.lim + 0.1) this.gOff = -this.gOff; }
+        if (wp.guess && r() < 0.3 * (1.3 - this.skill) * 0.7 ** (this.learn || 0)) { this.gOff = (r() < 0.5 ? -1 : 1) * wp.guess; if (Math.abs(wp.p[0] + this.gOff) > wp.lim + 0.1) this.gOff = -this.gOff; }
       }
       const tx = wp.p[0] + this.off * wp.w + (this.gOff || 0), tz = wp.p[2];
       dir = norm(tx - p[0], tz - p[2]);

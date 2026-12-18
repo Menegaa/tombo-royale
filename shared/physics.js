@@ -111,7 +111,9 @@ export class World {
     for (const o of this.dynamic) {
       const b = o.pose(t);
       if (!b) { o.on = false; continue; }
-      const a = o.pose(t - dt) || b;
+      let a = o.pose(t - dt) || b;
+      // Obstáculo que reaparece no início do ciclo (bola que volta ao topo) teleporta: não vira velocidade.
+      if (Math.abs(a.p[0] - b.p[0]) + Math.abs(a.p[1] - b.p[1]) + Math.abs(a.p[2] - b.p[2]) > 3) a = b;
       o.on = true; o.dt = dt;
       o.wp = b.p; eulerMat(b.r || [0, 0, 0], o.m);
       o.pp = a.p; eulerMat(a.r || [0, 0, 0], o.pm);
